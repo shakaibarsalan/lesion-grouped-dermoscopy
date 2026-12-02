@@ -6,14 +6,14 @@ Every finished run is appended to /kaggle/working/runs_gpu<k>.jsonl, so a partia
 
 Usage: python build_kaggle.py   -> ../kaggle/<slug>/{kernel-metadata.json,<slug>.py}
 """
-import base64, io, json, os, tarfile
+import base64, glob, io, json, os, tarfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "kaggle")
 CODE = ["skinbench.py", "grid.py", "make_splits.py", "prepare_data.py", "audit_leakage.py"]
 USER = os.environ.get("KAGGLE_USERNAME", "your-kaggle-username")
 KERNELS = {
-    "skin-central-s12": dict(host="kaggle_a", max_hours=4.3, fed=False,
+    "skin-central-s12": dict(host="kaggle_a", max_hours=4.6, fed=False,
                              datasets=["kmader/skin-cancer-mnist-ham10000"]),
     "skin-r50-fed": dict(host="kaggle_b", max_hours=4.3, fed=True,
                          datasets=["kmader/skin-cancer-mnist-ham10000", "andrewmvd/isic-2019"]),
@@ -27,7 +27,7 @@ CODE_B64 = "__CODE__"
 SB, DATA, W = "/tmp/sb", "/tmp/sbdata", "/kaggle/working"
 os.makedirs(SB, exist_ok=True); os.makedirs(DATA, exist_ok=True)
 tarfile.open(fileobj=io.BytesIO(base64.b64decode(CODE_B64)), mode="r:gz").extractall(SB)
-env = dict(os.environ, SB_DATA=DATA, PYTHONPATH=SB, PYTHONUNBUFFERED="1")
+env = dict(os.environ, SB_DATA=DATA, PYTHONPATH=SB, PYTHONUNBUFFERED="1", SB_SKIP="__SKIP__")
 sh = lambda cmd: subprocess.run(cmd, shell=True, check=True, env=env, cwd=SB)
 sh("nvidia-smi --query-gpu=name,memory.total --format=csv")
 try:
@@ -91,7 +91,9 @@ def main():
     for slug, k in KERNELS.items():
         d = os.path.join(OUT, slug)
         os.makedirs(d, exist_ok=True)
-        src = (TEMPLATE.replace("__HOST__", k["host"]).replace("__MAXH__", str(k["max_hours"]))
+        done = sorted(os.path.splitext(os.path.basename(f))[0]
+                      for f in glob.glob(os.path.join(HERE, "..", "results", "central", "*.json")))
+        src = (TEMPLATE.replace("__SKIP__", ",".join(done)).replace("__HOST__", k["host"]).replace("__MAXH__", str(k["max_hours"]))
                .replace("__FED__", str(k["fed"])).replace("__CODE__", b64))
         open(os.path.join(d, slug + ".py"), "w").write(src)
         meta = {"id": f"{USER}/{slug}", "title": slug.replace("-", " "), "code_file": slug + ".py",

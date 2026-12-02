@@ -59,7 +59,10 @@ def plan_for(host):
     if host == "colab":
         return [p for p in c if p["seed"] == 0 and p["backbone"] in ("effb0", "vits")]
     if host == "kaggle_a":
-        return [p for p in c if p["seed"] in (1, 2) and p["backbone"] in ("effb0", "vits")]
+        # seeds 1-2, plus any seed-0 Colab runs that were not finished there (listed in SB_SKIP when done)
+        skip = set(filter(None, os.environ.get("SB_SKIP", "").split(",")))
+        left0 = [p for p in plan_for("colab") if p["run_id"] not in skip]
+        return left0 + [p for p in c if p["seed"] in (1, 2) and p["backbone"] in ("effb0", "vits")]
     if host == "kaggle_b":
         return [p for p in c if p["backbone"] == "resnet50"] + [dict(p, kind="fed") for p in fed_plan() if p["seed"] == 0]
     raise ValueError(host)

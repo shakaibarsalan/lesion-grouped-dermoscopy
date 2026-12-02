@@ -193,6 +193,21 @@ def central_macros(summ):
         m += macro(p + "RandExt", pct(mean(r["ext_bacc"]))) + macro(p + "GrpExt", pct(mean(g["ext_bacc"])))
         m += macro(p + "RandMel", pct(mean(r["mel"]))) + macro(p + "GrpMel", pct(mean(g["mel"])))
         m += macro(p + "InflInt", f"{100 * (mean(r['bacc']) - mean(g['bacc'])):.1f}")
+    # rank agreement with the official test (grouped models as the yardstick), per backbone
+    from scipy.stats import spearmanr
+    for b in BB_ORDER:
+        ls = [l for l in LOSS_ORDER if (b, l, "grouped") in summ and (b, l, "random") in summ]
+        if len(ls) < 3:
+            continue
+        off = [mean(summ[(b, l, "grouped")]["ext_bacc"]) for l in ls]
+        rr = spearmanr([mean(summ[(b, l, "random")]["bacc"]) for l in ls], off).correlation
+        rg = spearmanr([mean(summ[(b, l, "grouped")]["bacc"]) for l in ls], off).correlation
+        m += macro(BB_MACRO[b] + "RankRhoRand", f"{rr:.2f}") + macro(BB_MACRO[b] + "RankRhoGrp", f"{rg:.2f}")
+        m += macro(BB_MACRO[b] + "NLosses", str(len(ls)))
+    # loss with the largest internal inflation
+    infl = {(b, l): mean(summ[(b, l, "random")]["bacc"]) - mean(summ[(b, l, "grouped")]["bacc"]) for b, l in ps}
+    (bm, lm), vm = max(infl.items(), key=lambda kv: kv[1])
+    m += macro("inflMaxLoss", LOSS_NAME[lm]) + macro("inflMaxBackbone", BB_NAME[bm])
     # best loss per backbone and split
     for b in BB_ORDER:
         ls = [l for l in LOSS_ORDER if (b, l, "grouped") in summ and (b, l, "random") in summ]
