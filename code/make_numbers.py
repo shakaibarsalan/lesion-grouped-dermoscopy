@@ -318,6 +318,10 @@ def fed_macros(fr):
         if (mode, "released") in fr and (mode, "grouped") in fr:
             dv = 100 * (np.mean([x["bacc"] for x in fr[(mode, "released")]]) - np.mean([x["bacc"] for x in fr[(mode, "grouped")]]))
             m += macro("fed" + tag[mode] + "Infl", f"{dv:.1f}")
+    for sp, st in (("released", "Rel"), ("grouped", "Grp")):
+        if ("pooled", sp) in fr and ("fedavg", sp) in fr:
+            g = 100 * (np.mean([x["bacc"] for x in fr[("pooled", sp)]]) - np.mean([x["bacc"] for x in fr[("fedavg", sp)]]))
+            m += macro("fedGapPooledFedAvg" + st, f"{g:.1f}")
     seeds = sorted({x["seed"] for v in fr.values() for x in v})
     m += macro("fedSeedsDone", ", ".join(map(str, seeds))) + macro("fedNRuns", str(sum(len(v) for v in fr.values())))
     return m
