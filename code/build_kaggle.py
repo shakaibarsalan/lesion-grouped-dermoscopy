@@ -17,6 +17,8 @@ KERNELS = {
                              datasets=["kmader/skin-cancer-mnist-ham10000"]),
     "skin-r50-tv": dict(host="kaggle_c", max_hours=2.0, fed=False,
                         datasets=["kmader/skin-cancer-mnist-ham10000"]),
+    "skin-fed-s12": dict(host="kaggle_d", max_hours=4.6, fed=True,
+                         datasets=["kmader/skin-cancer-mnist-ham10000", "andrewmvd/isic-2019"]),
     "skin-r50-fed": dict(host="kaggle_b", max_hours=4.3, fed=True,
                          datasets=["kmader/skin-cancer-mnist-ham10000", "andrewmvd/isic-2019"]),
 }
@@ -122,6 +124,30 @@ def main():
               "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
                            "language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 4}
         json.dump(nb, open(os.path.join(d, slug + ".ipynb"), "w"), indent=1)
+        # interactive version: cell 1 writes the script, cell 2 starts it in the background (so the kernel stays free),
+        # cell 3 prints every finished run in short chunks so results can be copied out while the session runs
+        launch = (f"import subprocess\n"
+                  f"p = subprocess.Popen(['python', '/kaggle/working/run_main.py'], stdout=open('/kaggle/working/log_main.txt', 'w'),\n"
+                  f"                     stderr=subprocess.STDOUT, start_new_session=True)\n"
+                  f"print('started pid', p.pid)\n")
+        harvest = ("# HARVEST: re-run this cell any time; it prints every finished run in 900-character chunks\n"
+                   "import glob, json, os, subprocess\n"
+                   "subprocess.run('nvidia-smi --query-gpu=index,utilization.gpu,memory.used --format=csv,noheader', shell=True)\n"
+                   "subprocess.run('tail -n 3 /kaggle/working/log_main.txt; grep -h RESULT /kaggle/working/log_gpu*.txt | tail -n 4', shell=True)\n"
+                   "rows = []\n"
+                   "for f in sorted(glob.glob('/kaggle/working/runs_gpu*.jsonl')):\n"
+                   "    rows += [l for l in open(f).read().splitlines() if l.strip()]\n"
+                   "print('RUNS_DONE', len(rows))\n"
+                   "for l in rows:\n"
+                   "    rid = json.loads(l)['config']['run_id']\n"
+                   "    parts = [l[i:i + 900] for i in range(0, len(l), 900)]\n"
+                   "    for k, part in enumerate(parts):\n"
+                   "        print(f'RJ|{rid}|{k}|{len(parts)}|{part}')\n")
+        cells = [("%%writefile /kaggle/working/run_main.py\n" + src), launch, harvest]
+        nbi = {"cells": [{"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [],
+                          "source": c_.splitlines(True)} for c_ in cells],
+               "metadata": nb["metadata"], "nbformat": 4, "nbformat_minor": 4}
+        json.dump(nbi, open(os.path.join(d, slug + "-interactive.ipynb"), "w"), indent=1)
         print("built", d, len(src) // 1024, "KB")
 
 

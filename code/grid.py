@@ -63,6 +63,8 @@ def plan_for(host):
         skip = set(filter(None, os.environ.get("SB_SKIP", "").split(",")))
         left0 = [p for p in plan_for("colab") if p["run_id"] not in skip]
         return left0 + [p for p in c if p["seed"] in (1, 2) and p["backbone"] in ("effb0", "vits")]
+    if host == "kaggle_d":  # federated seeds 1-2
+        return [dict(p, kind="fed") for p in fed_plan() if p["seed"] in (1, 2)]
     if host == "kaggle_c":  # ResNet-50 re-run with torchvision weights
         return [p for p in c if p["backbone"] == "resnet50"]
     if host == "kaggle_b":
