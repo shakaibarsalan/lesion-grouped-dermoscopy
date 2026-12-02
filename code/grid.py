@@ -53,12 +53,39 @@ def run_grid(plan, out_dir, max_hours=None):
     for i, p in enumerate(plan):
         if max_hours and (time.time() - t0) / 3600 > max_hours:
             print("time budget reached; stopping before", p["run_id"]); break
-        r = central(out_dir=out_dir, **p)
+        xai = p["seed"] == 0 and p["loss"] in ("ce", "cbfocal") and p["backbone"] in ("effb0", "vits", "resnet50")
+        r = central(out_dir=out_dir, xai_n=400 if xai else 0, mask_npy=f"{DATA}/ham_masks_256.npy" if xai else "", **p)
         print("RUNJSON " + json.dumps(r, separators=(",", ":")), flush=True)
         t = r["test"]; e = r.get("ext_test", {})
         print(f"[{i + 1}/{len(plan)}] RESULT {p['run_id']} bacc={t['balanced_accuracy']:.4f} "
               f"f1={t['macro_f1']:.4f} mel={t['per_class_recall'].get('mel', float('nan')):.4f} "
               f"ext_bacc={e.get('balanced_accuracy', float('nan')):.4f} wall={r['wall_s']}s", flush=True)
+
+
+def fed(run_id, mode, split, seed, loss="wfocal", rounds=20, out_dir="/content/results/fed", **kw):
+    """Fed-ISIC2019 (FLamby centres). split: 'released' or 'grouped'. FLamby baseline: EfficientNet-B0, weighted focal."""
+    csv = f"{DATA}/splits/fedisic_released.csv" if split == "released" else f"{DATA}/splits/fedisic_grouped_seed{seed}.csv"
+    cfg = sb.FedCfg(run_id=run_id, split_csv=csv, cache_npy=f"{DATA}/fedisic_256.npy", ids_csv=f"{DATA}/fedisic_ids.csv",
+                    out_dir=out_dir, mode=mode, loss=loss, seed=seed, rounds=rounds, workers=2, **kw)
+    return sb.run_federated(cfg)
+
+
+def fed_plan():
+    plan = []
+    for s in (0, 1, 2):
+        for split in ("released", "grouped"):
+            for mode in ("pooled", "fedavg", "fedprox", "local"):
+                plan.append(dict(run_id=f"fed_{mode}_{split}_s{s}", mode=mode, split=split, seed=s))
+    return plan
+
+
+def run_fed_grid(plan, out_dir="/content/results/fed"):
+    for i, p in enumerate(plan):
+        r = fed(out_dir=out_dir, **p)
+        print("RUNJSON " + json.dumps(r, separators=(",", ":")), flush=True)
+        t = r.get("test", {}).get("pooled", {})
+        print(f"[{i + 1}/{len(plan)}] RESULT {p['run_id']} bacc={t.get('balanced_accuracy', float('nan')):.4f} "
+              f"wall={r['wall_s']}s", flush=True)
 
 
 def export(root, chunk=4000):

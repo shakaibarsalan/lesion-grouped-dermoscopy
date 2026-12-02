@@ -269,6 +269,8 @@ class CentralCfg:
     class_names: list = field(default_factory=lambda: ["akiec", "bcc", "bkl", "df", "mel", "nv", "vasc"])
     save_ckpt: bool = False
     workers: int = 4
+    xai_n: int = 0            # >0: Grad-CAM faithfulness on this many test images (needs mask_npy for the mask score)
+    mask_npy: str = ""
     ext_csv: str = ""         # optional official test set: columns image_id,label (cache rows in ext_ids_csv order)
     ext_cache_npy: str = ""
     ext_ids_csv: str = ""
@@ -336,6 +338,31 @@ def run_central(cfg: CentralCfg):
         ye, pe = predict(model, el, device)
         res["ext_test"] = compute_metrics(ye, pe, cfg.class_names)
         np.savez_compressed(os.path.join(cfg.out_dir, cfg.run_id + "_extprobs.npz"), y=ye, p=pe)
+    if cfg.xai_n > 0:
+        tx = time.time()
+        masks = np.load(cfg.mask_npy, mmap_mode="r") if cfg.mask_npy else None
+        te_rows = parts["test"][cfg.id_col].map(order).values
+        df_x = run_xai(model, cfg.backbone, arr, te_rows, parts["test"][cfg.label_col].values, masks, device,
+                       n_max=cfg.xai_n, seed=cfg.seed)
+        rho_m, rho_s = cam_randomisation_check(lambda: model, lambda: make_model(cfg.backbone, K, pretrained=False),
+                                               cfg.backbone, arr, te_rows, device, n=100, seed=cfg.seed)
+        cor = df_x.pred == df_x.label
+        res["xai"] = {
+            "n": int(len(df_x)),
+            "deletion_auc_cam": float(df_x.del_cam.mean()), "deletion_auc_random": float(df_x.del_rand.mean()),
+            "insertion_auc_cam": float(df_x.ins_cam.mean()), "insertion_auc_random": float(df_x.ins_rand.mean()),
+            "frac_images_cam_beats_random_deletion": float((df_x.del_cam < df_x.del_rand).mean()),
+            "frac_images_cam_beats_random_insertion": float((df_x.ins_cam > df_x.ins_rand).mean()),
+            "deletion_auc_random_smooth": float(df_x.del_rand_smooth.mean()),
+            "insertion_auc_random_smooth": float(df_x.ins_rand_smooth.mean()),
+            "frac_images_cam_beats_smooth_deletion": float((df_x.del_cam < df_x.del_rand_smooth).mean()),
+            "frac_images_cam_beats_smooth_insertion": float((df_x.ins_cam > df_x.ins_rand_smooth).mean()),
+            "cam_in_mask_mean": float(df_x.cam_in_mask.mean()), "mask_area_mean": float(df_x.mask_area.mean()),
+            "cam_in_mask_correct": float(df_x.cam_in_mask[cor].mean()), "cam_in_mask_wrong": float(df_x.cam_in_mask[~cor].mean()),
+            "randomisation_spearman_mean": rho_m, "randomisation_spearman_std": rho_s,
+            "time_s": round(time.time() - tx, 1)}
+        df_x.to_csv(os.path.join(cfg.out_dir, cfg.run_id + "_xai.csv"), index=False)
+        print(cfg.run_id, "XAI", {k: (round(v, 4) if isinstance(v, float) else v) for k, v in res["xai"].items()})
     if cfg.save_ckpt:
         torch.save(best_state, os.path.join(cfg.out_dir, cfg.run_id + ".pt"))
     json.dump(res, open(out_json, "w"), indent=1)
@@ -548,9 +575,13 @@ def run_xai(model, backbone, arr, idx, labels, masks, device, n_max=600, batch=1
         x.requires_grad_(False)
         with torch.enable_grad():
             cam = cam_fn(x, pred)
+        # two random baselines: per-pixel noise (scattered) and smooth noise with Grad-CAM's own 7x7 resolution
         rnd = torch.rand_like(cam)
+        rnd_s = F.interpolate(torch.rand(cam.shape[0], 1, 7, 7, device=cam.device), size=cam.shape[-2:],
+                              mode="bilinear", align_corners=False)[:, 0]
         d_cam, i_cam = _deletion_insertion(model, x, pred, cam)
         d_rnd, i_rnd = _deletion_insertion(model, x, pred, rnd)
+        d_rs, i_rs = _deletion_insertion(model, x, pred, rnd_s)
         inside = [float("nan")] * len(b)
         if masks is not None:
             o = (arr.shape[1] - 224) // 2
@@ -561,8 +592,8 @@ def run_xai(model, backbone, arr, idx, labels, masks, device, n_max=600, batch=1
             area = [float("nan")] * len(b)
         for j in range(len(b)):
             rows.append({"row": int(b[j]), "label": int(labels[b[j]]), "pred": int(pred[j]),
-                         "del_cam": float(d_cam[j]), "del_rand": float(d_rnd[j]),
-                         "ins_cam": float(i_cam[j]), "ins_rand": float(i_rnd[j]),
+                         "del_cam": float(d_cam[j]), "del_rand": float(d_rnd[j]), "del_rand_smooth": float(d_rs[j]),
+                         "ins_cam": float(i_cam[j]), "ins_rand": float(i_rnd[j]), "ins_rand_smooth": float(i_rs[j]),
                          "cam_in_mask": inside[j], "mask_area": area[j]})
     return pd.DataFrame(rows)
 

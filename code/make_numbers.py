@@ -83,6 +83,20 @@ def central_table(summ):
             + "\n".join(lines) + "\n\\bottomrule\n\\end{tabular}\n")
 
 
+def inflation_table(summ):
+    """random minus grouped, internal test vs official test, for every (backbone, loss) with both splits."""
+    lines = []
+    for (b, l, sp), v in summ.items():
+        if sp != "grouped" or (b, l, "random") not in summ:
+            continue
+        r = summ[(b, l, "random")]
+        d = lambda key: 100 * (np.nanmean(r[key]) - np.nanmean(v[key]))
+        lines.append(f"{b} & {l} & {ms(r['bacc'])} & {ms(v['bacc'])} & {d('bacc'):+.1f} & {ms(r['ext_bacc'])} & {ms(v['ext_bacc'])} & {d('ext_bacc'):+.1f} & {d('mel'):+.1f} \\\\")
+    return ("\\begin{tabular}{llccrccrr}\n\\toprule\n & & \\multicolumn{3}{c}{Internal test (bal. acc.)} & \\multicolumn{3}{c}{Official ISIC 2018 test (bal. acc.)} & Mel. recall \\\\\n"
+            "Backbone & Loss & Random & Grouped & $\\Delta$ & Random & Grouped & $\\Delta$ & $\\Delta$ internal \\\\\n\\midrule\n"
+            + "\n".join(lines) + "\n\\bottomrule\n\\end{tabular}\n")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--results", required=True)
@@ -96,6 +110,9 @@ def main():
     summ = central_summary(a.results)
     if summ:
         open(os.path.join(a.out, "tables", "central.tex"), "w").write(central_table(summ))
+        open(os.path.join(a.out, "tables", "inflation.tex"), "w").write(inflation_table(summ))
+        json.dump({f"{b}|{l}|{sp}": {k: (v[k].tolist() if hasattr(v[k], "tolist") else v[k]) for k in v}
+                   for (b, l, sp), v in summ.items()}, open(os.path.join(a.results, "central_summary.json"), "w"), indent=1)
     open(os.path.join(a.out, "numbers.tex"), "w").write(m)
     print("macros:", m.count("newcommand"), "central configs:", len(summ))
 

@@ -21,6 +21,7 @@ URLS = {
     "ham_meta": "https://raw.githubusercontent.com/owkin/FLamby/main/flamby/datasets/fed_isic2019/HAM10000_metadata",
     "flamby_split": "https://raw.githubusercontent.com/owkin/FLamby/main/flamby/datasets/fed_isic2019/dataset_creation_scripts/train_test_split",
     "isic19_meta": "https://isic-archive.s3.amazonaws.com/challenges/2019/ISIC_2019_Training_Metadata.csv",
+    "isic19_zip": "https://isic-archive.s3.amazonaws.com/challenges/2019/ISIC_2019_Training_Input.zip",
 }
 HAM_CLASSES = ["akiec", "bcc", "bkl", "df", "mel", "nv", "vasc"]
 
@@ -43,8 +44,17 @@ def main():
     ap.add_argument("--root", default="/content/data")
     ap.add_argument("--skip-test", action="store_true")
     ap.add_argument("--skip-masks", action="store_true")
+    ap.add_argument("--fedisic", action="store_true", help="only build the Fed-ISIC2019 cache (9.8 GB download)")
     a = ap.parse_args()
     R = a.root
+    if a.fedisic:
+        os.makedirs(f"{R}/meta", exist_ok=True)
+        split = pd.read_csv(get(URLS["flamby_split"], f"{R}/meta/flamby_split.csv")).sort_values("image")
+        split[["image"]].rename(columns={"image": "image_id"}).to_csv(f"{R}/fedisic_ids.csv", index=False)
+        unzip(get(URLS["isic19_zip"], f"{R}/isic19.zip"), f"{R}/isic19_img")
+        arr = prepare_cache(list(split.image), find_images([f"{R}/isic19_img"]), f"{R}/fedisic_256.npy")
+        print("fed-isic cache", arr.shape)
+        return
     os.makedirs(f"{R}/meta", exist_ok=True)
     for k, n in (("ham_meta", "ham_meta.csv"), ("flamby_split", "flamby_split.csv"), ("isic19_meta", "isic19_meta.csv")):
         get(URLS[k], f"{R}/meta/{n}")

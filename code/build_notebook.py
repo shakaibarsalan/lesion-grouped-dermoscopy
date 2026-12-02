@@ -57,18 +57,27 @@ DATA = "/content/data"
 !md5sum {DATA}/splits/ham_grouped_seed0.csv {DATA}/splits/fedisic_grouped_seed0.csv
 """),
     code("""
-# SMOKE TEST: 1 epoch, EfficientNet-B0, plain CE, lesion-grouped seed 0
+# SMOKE TEST: 1 epoch, EfficientNet-B0 and ViT-S, plain CE, lesion-grouped seed 0, with a small Grad-CAM check
 import importlib, skinbench, grid
 importlib.reload(skinbench); importlib.reload(grid)
-r = grid.central("smoke_effb0_ce_grouped_s0", backbone="effb0", loss="ce", split="grouped", seed=0, epochs=1,
-                 out_dir="/content/results/smoke")
-print({k: r["test"][k] for k in ("balanced_accuracy", "macro_f1", "macro_auc")}, "wall_s", r["wall_s"])
+for b in ("effb0", "vits"):
+    r = grid.central(f"smoke_{b}_ce_grouped_s0_xai", backbone=b, loss="ce", split="grouped", seed=0, epochs=1,
+                     out_dir="/content/results/smoke", xai_n=32, mask_npy=f"{grid.DATA}/ham_masks_256.npy")
+    print(b, {k: round(r["test"][k], 4) for k in ("balanced_accuracy", "macro_f1", "macro_auc")}, "wall_s", r["wall_s"], "xai", r["xai"])
 """),
     code("""
 # GRID: central runs (ordered by priority; finished runs are skipped)
 import importlib, skinbench, grid
 importlib.reload(skinbench); importlib.reload(grid)
 grid.run_grid(grid.central_plan(), out_dir="/content/results/central")
+"""),
+    code("""
+# FEDERATED: Fed-ISIC2019 data (9.8 GB download, about 15 min) then pooled / FedAvg / FedProx / local runs,
+# FLamby's released split vs our lesion-grouped split. Seed 0 first.
+!python prepare_data.py --root {DATA} --fedisic
+import importlib, skinbench, grid
+importlib.reload(skinbench); importlib.reload(grid)
+grid.run_fed_grid(grid.fed_plan())
 """),
     code("""
 # EXPORT: print all result JSON (no probabilities) as base64 chunks
