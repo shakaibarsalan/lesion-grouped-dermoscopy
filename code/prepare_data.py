@@ -45,14 +45,20 @@ def main():
     ap.add_argument("--skip-test", action="store_true")
     ap.add_argument("--skip-masks", action="store_true")
     ap.add_argument("--fedisic", action="store_true", help="only build the Fed-ISIC2019 cache (9.8 GB download)")
+    ap.add_argument("--ham-dir", default="", help="folder with the HAM10000 images already present (e.g. a Kaggle input)")
+    ap.add_argument("--isic19-dir", default="", help="folder with the ISIC 2019 training images already present")
     a = ap.parse_args()
     R = a.root
     if a.fedisic:
         os.makedirs(f"{R}/meta", exist_ok=True)
         split = pd.read_csv(get(URLS["flamby_split"], f"{R}/meta/flamby_split.csv")).sort_values("image")
         split[["image"]].rename(columns={"image": "image_id"}).to_csv(f"{R}/fedisic_ids.csv", index=False)
-        unzip(get(URLS["isic19_zip"], f"{R}/isic19.zip"), f"{R}/isic19_img")
-        arr = prepare_cache(list(split.image), find_images([f"{R}/isic19_img"]), f"{R}/fedisic_256.npy")
+        if a.isic19_dir:
+            src = find_images([a.isic19_dir])
+        else:
+            unzip(get(URLS["isic19_zip"], f"{R}/isic19.zip"), f"{R}/isic19_img")
+            src = find_images([f"{R}/isic19_img"])
+        arr = prepare_cache(list(split.image), src, f"{R}/fedisic_256.npy")
         print("fed-isic cache", arr.shape)
         return
     os.makedirs(f"{R}/meta", exist_ok=True)
@@ -61,8 +67,11 @@ def main():
     meta = pd.read_csv(f"{R}/meta/ham_meta.csv")
     meta[["image_id"]].to_csv(f"{R}/ham_ids.csv", index=False)
 
-    unzip(get(URLS["train_zip"], f"{R}/train.zip"), f"{R}/train_img")
-    paths = find_images([f"{R}/train_img"])
+    if a.ham_dir:
+        paths = find_images([a.ham_dir])
+    else:
+        unzip(get(URLS["train_zip"], f"{R}/train.zip"), f"{R}/train_img")
+        paths = find_images([f"{R}/train_img"])
     arr = prepare_cache(list(meta.image_id), paths, f"{R}/ham_256.npy")
     print("train cache", arr.shape)
 

@@ -69,7 +69,7 @@ for b in ("effb0", "vits"):
 # GRID: central runs (ordered by priority; finished runs are skipped)
 import importlib, skinbench, grid
 importlib.reload(skinbench); importlib.reload(grid)
-grid.run_grid(grid.central_plan(), out_dir="/content/results/central")
+grid.run_grid(grid.plan_for("colab"), out_dir="/content/results/central", jsonl="/content/results/runs_colab.jsonl")
 """),
     code("""
 # FEDERATED: Fed-ISIC2019 data (9.8 GB download, about 15 min) then pooled / FedAvg / FedProx / local runs,

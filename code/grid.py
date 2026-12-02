@@ -1,4 +1,10 @@
-"""Run plans for the notebook. Paths assume prepare_data.py ran with --root /content/data."""
+"""Run plans for Colab and Kaggle. Paths come from SB_DATA (default /content/data).
+
+Host split (disjoint, so nothing runs twice):
+  colab     : central, seed 0, EfficientNet-B0 + ViT-S, all losses, both splits (24 runs)
+  kaggle_a  : central, seeds 1-2, EfficientNet-B0 + ViT-S (48 runs)
+  kaggle_b  : central, ResNet-50 CE/CB-focal, seeds 0-2 (12 runs) + federated seed 0 (8 runs)
+"""
 import base64, glob, hashlib, io, json, os, tarfile, time
 
 import warnings
@@ -48,18 +54,68 @@ def central_plan():
     return out
 
 
-def run_grid(plan, out_dir, max_hours=None):
+def plan_for(host):
+    c = central_plan()
+    if host == "colab":
+        return [p for p in c if p["seed"] == 0 and p["backbone"] in ("effb0", "vits")]
+    if host == "kaggle_a":
+        return [p for p in c if p["seed"] in (1, 2) and p["backbone"] in ("effb0", "vits")]
+    if host == "kaggle_b":
+        return [p for p in c if p["backbone"] == "resnet50"] + [dict(p, kind="fed") for p in fed_plan() if p["seed"] == 0]
+    raise ValueError(host)
+
+
+def run_one(p, out_dir, jsonl=None, tag=""):
+    """One run (central or federated); prints RUNJSON and appends it to jsonl so partial kernels keep results."""
+    p = dict(p)
+    if p.pop("kind", "central") == "fed":
+        r = fed(out_dir=out_dir.replace("central", "fed"), **p)
+        t = r.get("test", {}).get("pooled", {})
+        line = f"RESULT {tag}{p['run_id']} bacc={t.get('balanced_accuracy', float('nan')):.4f} wall={r['wall_s']}s"
+    else:
+        xai = p["seed"] == 0 and p["loss"] in ("ce", "cbfocal") and p["backbone"] in ("effb0", "vits", "resnet50")
+        r = central(out_dir=out_dir, xai_n=400 if xai else 0, mask_npy=f"{DATA}/ham_masks_256.npy" if xai else "", **p)
+        t = r["test"]; e = r.get("ext_test", {})
+        line = (f"RESULT {tag}{p['run_id']} bacc={t['balanced_accuracy']:.4f} f1={t['macro_f1']:.4f} "
+                f"mel={t['per_class_recall'].get('mel', float('nan')):.4f} "
+                f"ext_bacc={e.get('balanced_accuracy', float('nan')):.4f} wall={r['wall_s']}s")
+    js = json.dumps(r, separators=(",", ":"))
+    print("RUNJSON " + js, flush=True)
+    if jsonl:
+        with open(jsonl, "a") as f:
+            f.write(js + "\n")
+    print(line, flush=True)
+    return r
+
+
+def run_grid(plan, out_dir, max_hours=None, jsonl=None):
     t0 = time.time()
     for i, p in enumerate(plan):
         if max_hours and (time.time() - t0) / 3600 > max_hours:
             print("time budget reached; stopping before", p["run_id"]); break
-        xai = p["seed"] == 0 and p["loss"] in ("ce", "cbfocal") and p["backbone"] in ("effb0", "vits", "resnet50")
-        r = central(out_dir=out_dir, xai_n=400 if xai else 0, mask_npy=f"{DATA}/ham_masks_256.npy" if xai else "", **p)
-        print("RUNJSON " + json.dumps(r, separators=(",", ":")), flush=True)
-        t = r["test"]; e = r.get("ext_test", {})
-        print(f"[{i + 1}/{len(plan)}] RESULT {p['run_id']} bacc={t['balanced_accuracy']:.4f} "
-              f"f1={t['macro_f1']:.4f} mel={t['per_class_recall'].get('mel', float('nan')):.4f} "
-              f"ext_bacc={e.get('balanced_accuracy', float('nan')):.4f} wall={r['wall_s']}s", flush=True)
+        run_one(p, out_dir, jsonl, tag=f"[{i + 1}/{len(plan)}] ")
+
+
+def run_claimed(plan, out_dir, claim_dir, jsonl, max_hours, wait_for=None):
+    """Worker loop for several GPUs on one machine: each run is claimed with an exclusive file create."""
+    t0 = time.time()
+    os.makedirs(claim_dir, exist_ok=True)
+    for i, p in enumerate(plan):
+        if (time.time() - t0) / 3600 > max_hours:
+            print("time budget reached; stopping", flush=True); break
+        try:
+            os.close(os.open(os.path.join(claim_dir, p["run_id"]), os.O_CREAT | os.O_EXCL))
+        except FileExistsError:
+            continue
+        if p.get("kind") == "fed" and wait_for:
+            while not os.path.exists(wait_for):
+                if (time.time() - t0) / 3600 > max_hours:
+                    return
+                time.sleep(30)
+        try:
+            run_one(p, out_dir, jsonl, tag=f"[{i + 1}/{len(plan)}] ")
+        except Exception as ex:  # keep going with the next run; the error is logged
+            print(f"RUNERROR {p['run_id']} {type(ex).__name__}: {ex}", flush=True)
 
 
 def fed(run_id, mode, split, seed, loss="wfocal", rounds=20, out_dir="/content/results/fed", **kw):

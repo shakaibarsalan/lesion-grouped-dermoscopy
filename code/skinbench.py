@@ -132,6 +132,16 @@ class FocalLoss(nn.Module):
         return loss.mean()
 
 
+class WeightedCE(nn.Module):
+    """Class-weighted cross-entropy computed in fp32 (the logits come out of autocast as fp16)."""
+    def __init__(self, weight):
+        super().__init__()
+        self.register_buffer("weight", weight)
+
+    def forward(self, logits, y):
+        return F.cross_entropy(logits.float(), y, weight=self.weight.to(logits.device))
+
+
 class LogitAdjustLoss(nn.Module):
     """Menon et al. 2021 logit adjustment (tau=1)."""
     def __init__(self, prior, tau=1.0):
@@ -152,7 +162,7 @@ def make_loss(name, counts, beta=0.9999):
     if name in ("ce", "oversample"):
         return nn.CrossEntropyLoss()
     if name == "wce":
-        return nn.CrossEntropyLoss(weight=t(inv))
+        return WeightedCE(t(inv))
     if name == "focal":
         return FocalLoss(2.0)
     if name == "cbfocal":
@@ -206,7 +216,7 @@ def predict(model, loader, device):
 
 
 def train_epochs(model, loader, loss_fn, device, epochs, lr, wd, prox_ref=None, mu=0.0, steps_per_epoch=None,
-                 sched_total=None, sched_offset=0, opt=None, scaler=None):
+                 sched_total=None, sched_offset=0, opt=None, scaler=None, const_lr=False):
     """Generic loop used by central and federated code. Warm-up + cosine LR over sched_total steps.
     Pass opt/scaler to keep optimizer state across calls (central training); FL creates fresh ones per round."""
     if opt is None:
@@ -229,7 +239,10 @@ def train_epochs(model, loader, loss_fn, device, epochs, lr, wd, prox_ref=None, 
             x = gpu_augment(x.to(device, non_blocking=True), train=True)
             y = y.to(device, non_blocking=True)
             warm = max(1, int(0.03 * total))
-            f = (step + 1) / warm if step < warm else 0.5 * (1 + math.cos(math.pi * (step - warm) / max(1, total - warm)))
+            if const_lr:  # federated rounds: the round-level schedule is set by the caller
+                f = 1.0
+            else:
+                f = (step + 1) / warm if step < warm else 0.5 * (1 + math.cos(math.pi * (step - warm) / max(1, total - warm)))
             for g in opt.param_groups:
                 g["lr"] = lr * f
             with torch.autocast("cuda", dtype=torch.float16, enabled=device.type == "cuda"):
@@ -484,7 +497,7 @@ def run_federated(cfg: FedCfg):
                 lr_r = cfg.lr * 0.5 * (1 + math.cos(math.pi * r / cfg.rounds))
                 train_epochs(local, loaders[s], loss_fn, device, 1, lr_r, cfg.wd, prox_ref=ref,
                              mu=cfg.mu if cfg.mode == "fedprox" else 0.0, steps_per_epoch=steps,
-                             sched_total=10 ** 9)  # constant lr inside a round
+                             const_lr=True)  # constant lr inside a round, cosine across rounds
                 states.append({k: v.detach() for k, v in local.state_dict().items()})
                 weights.append(n_site[s])
                 del local
