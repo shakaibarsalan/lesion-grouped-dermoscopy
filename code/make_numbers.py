@@ -42,6 +42,7 @@ def audit_macros(a):
     m += macro("fedTrainWithTestLesion", f"{f['train_images_with_lesion_in_test']:,}")
     m += macro("fedLeakyTest", f"{f['test_images_with_same_lesion_in_train']:,}")
     m += macro("fedLeakPct", pct(f["leaky_test_fraction"]))
+    m += macro("fedTotal", f"{f['train_images'] + f['test_images']:,}")
     for k, v in f["per_class"].items():
         m += macro("fedLeakClass" + k.capitalize(), pct(v["fraction"], 0))
     return m
@@ -193,6 +194,16 @@ def central_macros(summ):
         m += macro(p + "RandExt", pct(mean(r["ext_bacc"]))) + macro(p + "GrpExt", pct(mean(g["ext_bacc"])))
         m += macro(p + "RandMel", pct(mean(r["mel"]))) + macro(p + "GrpMel", pct(mean(g["mel"])))
         m += macro(p + "InflInt", f"{100 * (mean(r['bacc']) - mean(g['bacc'])):.1f}")
+    m += macro("nPairsIntPositive", str(sum(1 for x in di if x > 0)))
+    m += macro("nPairsExtPositive", str(sum(1 for x in de if x > 0)))
+    # rank agreement with the official test, using each split's own models as the reference too
+    from scipy.stats import spearmanr as _sp
+    for b in BB_ORDER:
+        ls = [l for l in LOSS_ORDER if (b, l, "grouped") in summ and (b, l, "random") in summ]
+        if len(ls) >= 3:
+            own = _sp([mean(summ[(b, l, "random")]["bacc"]) for l in ls],
+                      [mean(summ[(b, l, "random")]["ext_bacc"]) for l in ls]).correlation
+            m += macro(BB_MACRO[b] + "RankRhoRandOwn", f"{own:.2f}")
     # rank agreement with the official test (grouped models as the yardstick), per backbone
     from scipy.stats import spearmanr
     for b in BB_ORDER:
@@ -208,6 +219,16 @@ def central_macros(summ):
     infl = {(b, l): mean(summ[(b, l, "random")]["bacc"]) - mean(summ[(b, l, "grouped")]["bacc"]) for b, l in ps}
     (bm, lm), vm = max(infl.items(), key=lambda kv: kv[1])
     m += macro("inflMaxLoss", LOSS_NAME[lm]) + macro("inflMaxBackbone", BB_NAME[bm])
+    # backbone comparison on the losses every backbone has (CE and CB focal), lesion-grouped split
+    common = [l for l in ("ce", "cbfocal") if all((b, l, "grouped") in summ for b in BB_ORDER)]
+    if common:
+        for b in BB_ORDER:
+            gi = np.mean([mean(summ[(b, l, "grouped")]["bacc"]) for l in common])
+            ge = np.mean([mean(summ[(b, l, "grouped")]["ext_bacc"]) for l in common])
+            gm = np.mean([mean(summ[(b, l, "grouped")]["mel"]) for l in common])
+            m += macro(BB_MACRO[b] + "CommonGrpInt", pct(gi)) + macro(BB_MACRO[b] + "CommonGrpExt", pct(ge))
+            m += macro(BB_MACRO[b] + "CommonGrpMel", pct(gm))
+        m += macro("commonLosses", " and ".join(LOSS_NAME[l] for l in common))
     # best loss per backbone and split
     for b in BB_ORDER:
         ls = [l for l in LOSS_ORDER if (b, l, "grouped") in summ and (b, l, "random") in summ]
@@ -233,13 +254,17 @@ def xai_rows(runs):
 def xai_table(rows):
     lines = []
     for b, l, sp, s, x in rows:
+        lift = x['cam_in_mask_mean'] / x['mask_area_mean']
         lines.append(f"{BB_NAME[b]} & {LOSS_NAME[l]} & {sp} & {x['deletion_auc_cam']:.3f} & {x['deletion_auc_random_smooth']:.3f} & "
-                     f"{pct(x['frac_images_cam_beats_smooth_deletion'], 0)} & {x['insertion_auc_cam']:.3f} & {x['insertion_auc_random_smooth']:.3f} & "
-                     f"{pct(x['frac_images_cam_beats_smooth_insertion'], 0)} & {pct(x['cam_in_mask_mean'], 0)} & {pct(x['mask_area_mean'], 0)} & "
+                     f"{pct(x['frac_images_cam_beats_smooth_deletion'], 0)} & {pct(x['frac_images_cam_beats_random_deletion'], 0)} & "
+                     f"{x['insertion_auc_cam']:.3f} & {x['insertion_auc_random_smooth']:.3f} & "
+                     f"{pct(x['frac_images_cam_beats_smooth_insertion'], 0)} & {pct(x['frac_images_cam_beats_random_insertion'], 0)} & "
+                     f"{pct(x['cam_in_mask_mean'], 0)} & {pct(x['mask_area_mean'], 0)} & {lift:.2f} & "
                      f"{x['randomisation_spearman_mean']:.2f} {BS}{BS}")
-    return (f"{BS}begin{{tabular}}{{lllccrccrrrr}}\n{BS}toprule\n & & & {BS}multicolumn{{3}}{{c}}{{Deletion AUC ($\\downarrow$)}} & "
-            f"{BS}multicolumn{{3}}{{c}}{{Insertion AUC ($\\uparrow$)}} & {BS}multicolumn{{2}}{{c}}{{Lesion mask (\\%)}} & Rand. {BS}{BS}\n"
-            f"Backbone & Loss & Split & CAM & Smooth rnd. & CAM wins \\% & CAM & Smooth rnd. & CAM wins \\% & Map inside & Mask area & $\\rho$ {BS}{BS}\n{BS}midrule\n"
+    return (f"{BS}begin{{tabular}}{{lllccrrccrrrrrr}}\n{BS}toprule\n & & & {BS}multicolumn{{4}}{{c}}{{Deletion ($\\downarrow$)}} & "
+            f"{BS}multicolumn{{4}}{{c}}{{Insertion ($\\uparrow$)}} & {BS}multicolumn{{3}}{{c}}{{Lesion mask}} & Rand. {BS}{BS}\n"
+            f"Backbone & Loss & Split & AUC CAM & AUC smooth & Wins smooth \\% & Wins pixel \\% & AUC CAM & AUC smooth & Wins smooth \\% & Wins pixel \\% & "
+            f"Inside \\% & Area \\% & Ratio & $\\rho$ {BS}{BS}\n{BS}midrule\n"
             + "\n".join(lines) + f"\n{BS}bottomrule\n{BS}end{{tabular}}\n")
 
 
@@ -258,6 +283,25 @@ def xai_macros(rows):
     rho = [x["randomisation_spearman_mean"] for x in allx]
     m += macro("xaiRhoMin", f"{min(rho):.2f}") + macro("xaiRhoMax", f"{max(rho):.2f}")
     m += macro("xaiNRuns", str(len(rows)))
+    n = rows[0][4]["n"]
+    m += macro("xaiCIHalf", f"{100 * 1.96 * (0.25 / n) ** 0.5:.1f}")
+    for b in BB_ORDER:
+        xs = [x for bb, _, _, _, x in rows if bb == b]
+        if not xs:
+            continue
+        p = "xai" + BB_MACRO[b]
+        m += macro(p + "DelWin", pct(f(xs, "frac_images_cam_beats_smooth_deletion"), 0))
+        m += macro(p + "InsWin", pct(f(xs, "frac_images_cam_beats_smooth_insertion"), 0))
+        m += macro(p + "InMask", pct(f(xs, "cam_in_mask_mean"), 0))
+        m += macro(p + "MaskArea", pct(f(xs, "mask_area_mean"), 0))
+        m += macro(p + "N", str(len(xs)))
+        m += macro(p + "Lift", f"{np.mean([x['cam_in_mask_mean'] / x['mask_area_mean'] for x in xs]):.2f}")
+    for sp, st in (("random", "Rand"), ("grouped", "Grp")):
+        xs = [x for _, _, s_, _, x in rows if s_ == sp]
+        if xs:
+            m += macro("xaiInMask" + st, pct(f(xs, "cam_in_mask_mean"), 0))
+            m += macro("xaiInsWin" + st, pct(f(xs, "frac_images_cam_beats_smooth_insertion"), 0))
+            m += macro("xaiDelWin" + st, pct(f(xs, "frac_images_cam_beats_smooth_deletion"), 0))
     return m
 
 
@@ -322,8 +366,30 @@ def fed_macros(fr):
         if ("pooled", sp) in fr and ("fedavg", sp) in fr:
             g = 100 * (np.mean([x["bacc"] for x in fr[("pooled", sp)]]) - np.mean([x["bacc"] for x in fr[("fedavg", sp)]]))
             m += macro("fedGapPooledFedAvg" + st, f"{g:.1f}")
+        for mode in ("pooled", "fedavg"):
+            if (mode, sp) in fr:
+                m += macro("fed" + {"pooled": "Pooled", "fedavg": "FedAvg"}[mode] + "Site" + st,
+                           pct(np.mean([x["site_bacc"] for x in fr[(mode, sp)]])))
     seeds = sorted({x["seed"] for v in fr.values() for x in v})
     m += macro("fedSeedsDone", ", ".join(map(str, seeds))) + macro("fedNRuns", str(sum(len(v) for v in fr.values())))
+    return m
+
+
+def split_macros(splits_dir):
+    import csv
+    m, test_l, val_l = "", [], []
+    for seed in (0, 1, 2):
+        f = os.path.join(splits_dir, f"ham_random_seed{seed}.csv")
+        if not os.path.exists(f):
+            return ""
+        rows = list(csv.DictReader(open(f)))
+        tr = {r["lesion_id"] for r in rows if r["split"] == "train"}
+        te = [r for r in rows if r["split"] == "test"]
+        va = [r for r in rows if r["split"] == "val"]
+        test_l.append(sum(r["lesion_id"] in tr for r in te) / len(te))
+        val_l.append(sum(r["lesion_id"] in tr for r in va) / len(va))
+    m += macro("splitRandTestLeakMin", pct(min(test_l))) + macro("splitRandTestLeakMax", pct(max(test_l)))
+    m += macro("splitRandValLeakMin", pct(min(val_l))) + macro("splitRandValLeakMax", pct(max(val_l)))
     return m
 
 
@@ -336,6 +402,7 @@ def main():
     m = "% generated by code/make_numbers.py; do not edit by hand\n"
     audit = json.load(open(os.path.join(a.results, "audit", "audit_leakage.json")))
     m += audit_macros(audit)
+    m += split_macros(os.path.join(a.results, "..", "splits"))
     open(os.path.join(a.out, "tables", "audit_fedisic.tex"), "w").write(audit_table(audit))
     runs = load_central(a.results)
     summ = summarise(runs)

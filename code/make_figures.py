@@ -44,7 +44,9 @@ def main():
     plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 8, "axes.edgecolor": INK2,
                          "axes.labelcolor": INK, "xtick.color": INK2, "ytick.color": INK2})
     # dumbbell chart: one row per method, dot per split, a thin line shows the gap; x need not start at 0
-    fig, axes = plt.subplots(len(bbs), 2, figsize=(7.0, 0.35 * 7 * len(bbs) + 0.4), sharex=True, squeeze=False)
+    nrows = [max(1, sum(1 for l in LOSS_ORDER if any((b, l, s) in d for s in SERIES))) for b in bbs]
+    fig, axes = plt.subplots(len(bbs), 2, figsize=(7.0, 0.32 * sum(nrows) + 0.55 * len(bbs) + 0.4), sharex=True,
+                             squeeze=False, gridspec_kw={"height_ratios": [n + 1.2 for n in nrows]})
     for i, b in enumerate(bbs):
         losses = [l for l in LOSS_ORDER if any((b, l, s) in d for s in SERIES)][::-1]
         y = np.arange(len(losses))
@@ -53,8 +55,8 @@ def main():
             mm = {}
             for sp in SERIES:
                 vals = [d[(b, l, sp)][key] for l in losses]
-                mm[sp] = (np.array([np.mean(v) if v else np.nan for v in vals]),
-                          np.array([np.std(v, ddof=1) if len(v) > 1 else 0.0 for v in vals]))
+                mm[sp] = (100 * np.array([np.mean(v) if v else np.nan for v in vals]),
+                          100 * np.array([np.std(v, ddof=1) if len(v) > 1 else 0.0 for v in vals]))
             for yi in range(len(losses)):
                 ax.plot([mm["grouped"][0][yi], mm["random"][0][yi]], [yi - 0.09, yi + 0.09], color=INK2, linewidth=1, zorder=1)
             for sp, col in SERIES.items():
@@ -72,7 +74,7 @@ def main():
             ax.tick_params(axis="y", length=0)
             ax.set_title(f"{BB_NAME[b]}: {title}", fontsize=8, color=INK, loc="left")
             if i == len(bbs) - 1:
-                ax.set_xlabel("Balanced accuracy")
+                ax.set_xlabel("Balanced accuracy (%)")
     axes[0][0].legend(frameon=False, loc="lower left", fontsize=7, bbox_to_anchor=(0, 1.08), ncol=2)
     fig.tight_layout()
     out = os.path.join(a.out, "fig_inflation.pdf")
