@@ -65,7 +65,8 @@ def main():
     if not a.skip_test:
         unzip(get(URLS["test_zip"], f"{R}/test.zip"), f"{R}/test_img")
         gt = pd.read_csv(get(URLS["test_gt"], f"{R}/meta/isic18_test_gt.csv"), sep=None, engine="python")
-        idcol = "image" if "image" in gt.columns else gt.columns[0]
+        idcol = next(c for c in ("image_id", "image", "isic_id") if c in gt.columns)
+        print("test GT columns:", list(gt.columns)[:10])
         cols = [c for c in gt.columns if c.upper() in ("MEL", "NV", "BCC", "AKIEC", "BKL", "DF", "VASC")]
         if cols:  # one-hot format
             name = {c: c.lower() for c in cols}
@@ -73,9 +74,12 @@ def main():
         else:
             dx = gt["dx"]
         ext = pd.DataFrame({"image_id": gt[idcol], "label": dx.map(HAM_CLASSES.index)})
+        tp = find_images([f"{R}/test_img"])
+        missing = sorted(set(ext.image_id) - set(tp))
+        print(f"official test: {len(ext)} labelled, {len(missing)} without an image file (dropped): {missing[:5]}")
+        ext = ext[ext.image_id.isin(tp)].reset_index(drop=True)
         ext.to_csv(f"{R}/isic18_test.csv", index=False)
         ext[["image_id"]].to_csv(f"{R}/isic18_test_ids.csv", index=False)
-        tp = find_images([f"{R}/test_img"])
         t = prepare_cache(list(ext.image_id), tp, f"{R}/isic18test_256.npy")
         print("official test cache", t.shape, ext.label.value_counts().sort_index().to_dict())
 

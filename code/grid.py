@@ -1,6 +1,9 @@
 """Run plans for the notebook. Paths assume prepare_data.py ran with --root /content/data."""
 import base64, glob, hashlib, io, json, os, tarfile, time
 
+import warnings
+warnings.filterwarnings("ignore", category=UserWarning)
+warnings.filterwarnings("ignore", category=FutureWarning)
 import skinbench as sb
 
 DATA = os.environ.get("SB_DATA", "/content/data")
@@ -8,13 +11,13 @@ LR = {"effb0": 3e-4, "resnet50": 1e-4, "vits": 1e-4}
 LOSSES = ["ce", "wce", "focal", "cbfocal", "oversample", "logitadj"]
 
 
-def central(run_id, backbone, loss, split, seed, epochs=15, out_dir="/content/results/central", ext=True, **kw):
+def central(run_id, backbone, loss, split, seed, epochs=15, out_dir="/content/results/central", ext=True, workers=2, **kw):
     cfg = sb.CentralCfg(
         run_id=run_id, split_csv=f"{DATA}/splits/ham_{split}_seed{seed}.csv",
         cache_npy=f"{DATA}/ham_256.npy", ids_csv=f"{DATA}/ham_ids.csv", out_dir=out_dir,
         backbone=backbone, loss=loss, seed=seed, epochs=epochs, lr=LR[backbone],
         ext_csv=f"{DATA}/isic18_test.csv" if ext and os.path.exists(f"{DATA}/isic18_test.csv") else "",
-        ext_cache_npy=f"{DATA}/isic18test_256.npy", ext_ids_csv=f"{DATA}/isic18_test_ids.csv", **kw)
+        ext_cache_npy=f"{DATA}/isic18test_256.npy", ext_ids_csv=f"{DATA}/isic18_test_ids.csv", workers=workers, **kw)
     return sb.run_central(cfg)
 
 
@@ -51,6 +54,7 @@ def run_grid(plan, out_dir, max_hours=None):
         if max_hours and (time.time() - t0) / 3600 > max_hours:
             print("time budget reached; stopping before", p["run_id"]); break
         r = central(out_dir=out_dir, **p)
+        print("RUNJSON " + json.dumps(r, separators=(",", ":")), flush=True)
         t = r["test"]; e = r.get("ext_test", {})
         print(f"[{i + 1}/{len(plan)}] RESULT {p['run_id']} bacc={t['balanced_accuracy']:.4f} "
               f"f1={t['macro_f1']:.4f} mel={t['per_class_recall'].get('mel', float('nan')):.4f} "
