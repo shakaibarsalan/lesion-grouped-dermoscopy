@@ -24,7 +24,7 @@ MEAN = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
 STD = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
 BACKBONES = {  # timm names, all ImageNet-pretrained
     "effb0": "efficientnet_b0.ra_in1k",
-    "resnet50": "resnet50.a1_in1k",
+    "resnet50": "resnet50.tv_in1k",  # torchvision weights; a1_in1k under-fitted at lr 1e-4 (see results/excluded_resnet50_a1)
     "vits": "vit_small_patch16_224.augreg_in21k_ft_in1k",
 }
 

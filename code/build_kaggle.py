@@ -15,6 +15,8 @@ USER = os.environ.get("KAGGLE_USERNAME", "your-kaggle-username")
 KERNELS = {
     "skin-central-s12": dict(host="kaggle_a", max_hours=4.6, fed=False,
                              datasets=["kmader/skin-cancer-mnist-ham10000"]),
+    "skin-r50-tv": dict(host="kaggle_c", max_hours=2.0, fed=False,
+                        datasets=["kmader/skin-cancer-mnist-ham10000"]),
     "skin-r50-fed": dict(host="kaggle_b", max_hours=4.3, fed=True,
                          datasets=["kmader/skin-cancer-mnist-ham10000", "andrewmvd/isic-2019"]),
 }
@@ -67,8 +69,21 @@ for g in (0, 1):
     workers.append(subprocess.Popen([sys.executable, "-c", code], env=e, cwd=SB,
                                     stdout=open(f"{W}/log_gpu{g}.txt", "w"), stderr=subprocess.STDOUT))
     time.sleep(20)
-for p in workers:
-    p.wait()
+# echo every finished run into this log too, so the live Kaggle log shows results while the kernel runs
+seen = {g: 0 for g in (0, 1)}
+def echo_new():
+    for g in (0, 1):
+        f = f"{W}/log_gpu{g}.txt"
+        if os.path.exists(f):
+            lines = open(f, errors="replace").read().splitlines()
+            for ln in lines[seen[g]:]:
+                if ln.startswith(("RUNJSON", "RESULT", "RUNERROR", "time budget")) or "Error" in ln:
+                    print(f"[gpu{g}] {ln}", flush=True)
+            seen[g] = len(lines)
+while any(p.poll() is None for p in workers):
+    echo_new()
+    time.sleep(30)
+echo_new()
 if fed_proc is not None and fed_proc.poll() is None:
     fed_proc.kill()
 for g in (0, 1):
@@ -102,6 +117,11 @@ def main():
                 "dataset_sources": k["datasets"], "competition_sources": [], "kernel_sources": [],
                 "model_sources": []}
         json.dump(meta, open(os.path.join(d, "kernel-metadata.json"), "w"), indent=2)
+        nb = {"cells": [{"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [],
+                         "source": src.splitlines(True)}],
+              "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
+                           "language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 4}
+        json.dump(nb, open(os.path.join(d, slug + ".ipynb"), "w"), indent=1)
         print("built", d, len(src) // 1024, "KB")
 
 
