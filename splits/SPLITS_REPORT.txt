@@ -1,0 +1,10 @@
+ham_grouped_seed0.csv: sizes={'train': 7011, 'test': 2002, 'val': 1002} leaky_test_fraction=0.0
+ham_random_seed0.csv: sizes={'train': 7011, 'test': 2003, 'val': 1001} leaky_test_fraction=0.3814
+ham_grouped_seed1.csv: sizes={'train': 7008, 'test': 2003, 'val': 1004} leaky_test_fraction=0.0
+ham_random_seed1.csv: sizes={'train': 7011, 'test': 2003, 'val': 1001} leaky_test_fraction=0.3939
+ham_grouped_seed2.csv: sizes={'train': 7009, 'test': 2004, 'val': 1002} leaky_test_fraction=0.0
+ham_random_seed2.csv: sizes={'train': 7011, 'test': 2003, 'val': 1001} leaky_test_fraction=0.3819
+fedisic_released.csv: sizes={'train': 18597, 'test': 4650} leaky_test_fraction=0.6594
+fedisic_grouped_seed0.csv: sizes={'train': 18605, 'test': 4642} leaky_test_fraction=0.0
+fedisic_grouped_seed1.csv: sizes={'train': 18604, 'test': 4643} leaky_test_fraction=0.0
+fedisic_grouped_seed2.csv: sizes={'train': 18598, 'test': 4649} leaky_test_fraction=0.0

@@ -206,12 +206,13 @@ def predict(model, loader, device):
 
 
 def train_epochs(model, loader, loss_fn, device, epochs, lr, wd, prox_ref=None, mu=0.0, steps_per_epoch=None,
-                 sched_total=None, sched_offset=0, opt_state=None):
-    """Generic loop used by central and federated code. Cosine LR over sched_total steps."""
-    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=wd)
-    if opt_state is not None:
-        opt.load_state_dict(opt_state)
-    scaler = torch.cuda.amp.GradScaler(enabled=device.type == "cuda")
+                 sched_total=None, sched_offset=0, opt=None, scaler=None):
+    """Generic loop used by central and federated code. Warm-up + cosine LR over sched_total steps.
+    Pass opt/scaler to keep optimizer state across calls (central training); FL creates fresh ones per round."""
+    if opt is None:
+        opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=wd)
+    if scaler is None:
+        scaler = torch.cuda.amp.GradScaler(enabled=device.type == "cuda")
     n_steps = steps_per_epoch or len(loader)
     total = sched_total or epochs * n_steps
     step = sched_offset
@@ -268,6 +269,9 @@ class CentralCfg:
     class_names: list = field(default_factory=lambda: ["akiec", "bcc", "bkl", "df", "mel", "nv", "vasc"])
     save_ckpt: bool = False
     workers: int = 4
+    ext_csv: str = ""         # optional official test set: columns image_id,label (cache rows in ext_ids_csv order)
+    ext_cache_npy: str = ""
+    ext_ids_csv: str = ""
 
 
 def run_central(cfg: CentralCfg):
@@ -301,9 +305,11 @@ def run_central(cfg: CentralCfg):
     opt_step = 0
     t0 = time.time()
     # one epoch at a time so we can pick the best epoch on validation balanced accuracy
-    opt_state = None
+    opt = torch.optim.AdamW(model.parameters(), lr=cfg.lr, weight_decay=cfg.wd)
+    scaler = torch.cuda.amp.GradScaler(enabled=device.type == "cuda")
     for ep in range(cfg.epochs):
-        opt_step = train_epochs(model, tr, loss_fn, device, 1, cfg.lr, cfg.wd, sched_total=total, sched_offset=opt_step)
+        opt_step = train_epochs(model, tr, loss_fn, device, 1, cfg.lr, cfg.wd, sched_total=total, sched_offset=opt_step,
+                                opt=opt, scaler=scaler)
         yv, pv = predict(model, va, device)
         m = compute_metrics(yv, pv, cfg.class_names)
         hist.append({"epoch": ep + 1, "val_bacc": m["balanced_accuracy"], "val_macro_f1": m["macro_f1"],
@@ -321,10 +327,20 @@ def run_central(cfg: CentralCfg):
            "wall_s": round(time.time() - t0, 1)}
     np.savez_compressed(os.path.join(cfg.out_dir, cfg.run_id + "_testprobs.npz"),
                         y=yt, p=pt, ids=parts["test"][cfg.id_col].values)
+    if cfg.ext_csv:
+        ext = pd.read_csv(cfg.ext_csv)
+        eorder = {k: i for i, k in enumerate(pd.read_csv(cfg.ext_ids_csv)["image_id"])}
+        earr = np.load(cfg.ext_cache_npy, mmap_mode="r")
+        el = DataLoader(ArrayDS(earr, ext["image_id"].map(eorder).values, ext["label"].values), 128,
+                        num_workers=cfg.workers, pin_memory=True)
+        ye, pe = predict(model, el, device)
+        res["ext_test"] = compute_metrics(ye, pe, cfg.class_names)
+        np.savez_compressed(os.path.join(cfg.out_dir, cfg.run_id + "_extprobs.npz"), y=ye, p=pe)
     if cfg.save_ckpt:
         torch.save(best_state, os.path.join(cfg.out_dir, cfg.run_id + ".pt"))
     json.dump(res, open(out_json, "w"), indent=1)
     print(cfg.run_id, "TEST bacc", round(res["test"]["balanced_accuracy"], 4),
+          "EXT bacc", round(res.get("ext_test", {}).get("balanced_accuracy", float("nan")), 4),
           "mel recall", round(res["test"]["per_class_recall"].get("mel", res["test"]["per_class_recall"].get("MEL", -1)), 4))
     return res
 
