@@ -1,28 +1,40 @@
 """Turn results JSON into LaTeX macros and tables for the paper. Every number in the paper comes from here.
 Usage: python make_numbers.py --results ../results --out ../paper
-Writes paper/numbers.tex (\\newcommand macros) and paper/tables/*.tex.
+Writes paper/numbers.tex (newcommand macros) and paper/tables/*.tex, plus results/central_summary.json.
 """
 import argparse, glob, json, os, re
 from collections import defaultdict
 
 import numpy as np
 
+LOSS_ORDER = ["ce", "wce", "focal", "cbfocal", "oversample", "logitadj"]
+LOSS_NAME = {"ce": "CE", "wce": "Weighted CE", "focal": "Focal", "cbfocal": "CB focal",
+             "oversample": "Oversampling", "logitadj": "Logit adjustment"}
+BB_ORDER = ["effb0", "resnet50", "vits"]
+BB_NAME = {"effb0": "EfficientNet-B0", "resnet50": "ResNet-50", "vits": "ViT-S/16"}
+BB_MACRO = {"effb0": "EffB", "resnet50": "ResNet", "vits": "ViT"}
+LOSS_MACRO = {"ce": "CE", "wce": "WCE", "focal": "Focal", "cbfocal": "CBF", "oversample": "Over", "logitadj": "LogitAdj"}
+BS = "\\"
+
 
 def macro(name, value):
     assert re.fullmatch(r"[A-Za-z]+", name), name
-    return f"\\newcommand{{\\{name}}}{{{value}}}\n"
+    return f"{BS}newcommand{{{BS}{name}}}{{{value}}}\n"
 
 
 def pct(x, d=1):
     return f"{100 * x:.{d}f}"
 
 
+# ----------------------------------------------------------------------------- audit
 def audit_macros(a):
     h, f = a["ham10000"], a["flamby_fed_isic2019_released_split"]
     r = a["ham10000_random_80_20_split"]
     m = ""
     m += macro("hamImages", f"{h['images']:,}") + macro("hamLesions", f"{h['lesions']:,}")
     m += macro("hamMultiImages", f"{h['images_in_multi_image_lesions']:,}")
+    dx = h["dx_counts"]
+    m += macro("hamNvPct", pct(dx["nv"] / h["images"], 0)) + macro("hamDfPct", pct(dx["df"] / h["images"], 1))
     m += macro("hamRandLeakMean", pct(r["leaky_test_fraction_mean"])) + macro("hamRandLeakMin", pct(r["min"]))
     m += macro("hamRandLeakMax", pct(r["max"]))
     m += macro("fedTrain", f"{f['train_images']:,}") + macro("fedTest", f"{f['test_images']:,}")
@@ -37,33 +49,39 @@ def audit_macros(a):
 
 def audit_table(a):
     f = a["flamby_fed_isic2019_released_split"]
-    rows = []
-    for c, v in f["per_center"].items():
-        rows.append(f"{c.replace('_', ' ')} & {v['train']:,} & {v['test']:,} & {v['leaky']:,} & {pct(v['fraction'])} \\\\")
-    tot = f"\\midrule\nAll & {f['train_images']:,} & {f['test_images']:,} & {f['test_images_with_same_lesion_in_train']:,} & {pct(f['leaky_test_fraction'])} \\\\"
-    return ("\\begin{tabular}{lrrrr}\n\\toprule\nCentre & Train & Test & Test images whose lesion is in train & \\% \\\\\n\\midrule\n"
-            + "\n".join(rows) + "\n" + tot + "\n\\bottomrule\n\\end{tabular}\n")
+    rows = [f"{c.replace('_', ' ')} & {v['train']:,} & {v['test']:,} & {v['leaky']:,} & {pct(v['fraction'])} {BS}{BS}"
+            for c, v in f["per_center"].items()]
+    tot = (f"{BS}midrule\nAll & {f['train_images']:,} & {f['test_images']:,} & "
+           f"{f['test_images_with_same_lesion_in_train']:,} & {pct(f['leaky_test_fraction'])} {BS}{BS}")
+    return (f"{BS}begin{{tabular}}{{lrrrr}}\n{BS}toprule\nCentre & Train & Test & Test images with lesion in train & {BS}% {BS}{BS}\n{BS}midrule\n"
+            + "\n".join(rows) + "\n" + tot + f"\n{BS}bottomrule\n{BS}end{{tabular}}\n")
 
 
-def central_summary(results_dir):
-    """mean/std over seeds for every (backbone, loss, split) found."""
+# ----------------------------------------------------------------------------- central runs
+def load_central(results_dir):
     runs = defaultdict(list)
-    for p in glob.glob(os.path.join(results_dir, "central", "*.json")):
+    for p in sorted(glob.glob(os.path.join(results_dir, "central", "*.json"))):
         r = json.load(open(p))
         c = r["config"]
         split = "grouped" if "grouped" in c["split_csv"] else "random"
         runs[(c["backbone"], c["loss"], split)].append(r)
+    return runs
+
+
+def summarise(runs):
     out = {}
-    for k, rs in sorted(runs.items()):
-        get = lambda f: np.array([f(r) for r in rs], dtype=float)
+    for k, rs in runs.items():
+        g = lambda f: np.array([f(r) for r in rs], dtype=float)
         out[k] = {
-            "n": len(rs),
-            "bacc": get(lambda r: r["test"]["balanced_accuracy"]),
-            "f1": get(lambda r: r["test"]["macro_f1"]),
-            "auc": get(lambda r: r["test"]["macro_auc"]),
-            "mel": get(lambda r: r["test"]["per_class_recall"]["mel"]),
-            "ext_bacc": get(lambda r: r.get("ext_test", {}).get("balanced_accuracy", np.nan)),
-            "ext_mel": get(lambda r: r.get("ext_test", {}).get("per_class_recall", {}).get("mel", np.nan)),
+            "n": len(rs), "seeds": sorted(r["config"]["seed"] for r in rs),
+            "bacc": g(lambda r: r["test"]["balanced_accuracy"]),
+            "f1": g(lambda r: r["test"]["macro_f1"]),
+            "auc": g(lambda r: r["test"]["macro_auc"]),
+            "mel": g(lambda r: r["test"]["per_class_recall"]["mel"]),
+            "ext_bacc": g(lambda r: r.get("ext_test", {}).get("balanced_accuracy", np.nan)),
+            "ext_f1": g(lambda r: r.get("ext_test", {}).get("macro_f1", np.nan)),
+            "ext_mel": g(lambda r: r.get("ext_test", {}).get("per_class_recall", {}).get("mel", np.nan)),
+            "ext_n": g(lambda r: r.get("ext_test", {}).get("n", np.nan)),
         }
     return out
 
@@ -75,26 +93,157 @@ def ms(a, d=1):
     return f"{100 * a.mean():.{d}f}" + (f" $\\pm$ {100 * a.std(ddof=1):.{d}f}" if len(a) > 1 else "")
 
 
+def mean(a):
+    a = a[~np.isnan(a)]
+    return float(a.mean()) if len(a) else float("nan")
+
+
+def ordered_keys(summ):
+    keys = []
+    for b in BB_ORDER:
+        for l in LOSS_ORDER:
+            for sp in ("random", "grouped"):
+                if (b, l, sp) in summ:
+                    keys.append((b, l, sp))
+    return keys
+
+
 def central_table(summ):
-    lines = []
-    for (b, l, sp), v in summ.items():
-        lines.append(f"{b} & {l} & {sp} & {v['n']} & {ms(v['bacc'])} & {ms(v['f1'])} & {ms(v['mel'])} & {ms(v['auc'])} & {ms(v['ext_bacc'])} \\\\")
-    return ("\\begin{tabular}{lllrccccc}\n\\toprule\nBackbone & Loss & Split & Seeds & Bal. acc. & Macro F1 & Melanoma recall & Macro AUC & Official test bal. acc. \\\\\n\\midrule\n"
-            + "\n".join(lines) + "\n\\bottomrule\n\\end{tabular}\n")
+    lines, last_b = [], None
+    for (b, l, sp) in ordered_keys(summ):
+        v = summ[(b, l, sp)]
+        if last_b is not None and b != last_b:
+            lines.append(f"{BS}midrule")
+        last_b = b
+        lines.append(f"{BB_NAME[b]} & {LOSS_NAME[l]} & {sp} & {v['n']} & {ms(v['bacc'])} & {ms(v['f1'])} & "
+                     f"{ms(v['mel'])} & {ms(v['auc'])} & {ms(v['ext_bacc'])} & {ms(v['ext_mel'])} {BS}{BS}")
+    head = ("Backbone & Loss & Split & Seeds & Bal. acc. & Macro F1 & Mel. recall & Macro AUC & "
+            f"Off. bal. acc. & Off. mel. recall {BS}{BS}")
+    return (f"{BS}begin{{tabular}}{{lllrcccccc}}\n{BS}toprule\n & & & & {BS}multicolumn{{4}}{{c}}{{Internal test partition}} & "
+            f"{BS}multicolumn{{2}}{{c}}{{Official ISIC 2018 test}} {BS}{BS}\n" + head + f"\n{BS}midrule\n"
+            + "\n".join(lines) + f"\n{BS}bottomrule\n{BS}end{{tabular}}\n")
+
+
+def pairs(summ):
+    return [(b, l) for b in BB_ORDER for l in LOSS_ORDER if (b, l, "random") in summ and (b, l, "grouped") in summ]
 
 
 def inflation_table(summ):
-    """random minus grouped, internal test vs official test, for every (backbone, loss) with both splits."""
     lines = []
-    for (b, l, sp), v in summ.items():
-        if sp != "grouped" or (b, l, "random") not in summ:
+    for b, l in pairs(summ):
+        r, g = summ[(b, l, "random")], summ[(b, l, "grouped")]
+        d = lambda key: 100 * (mean(r[key]) - mean(g[key]))
+        lines.append(f"{BB_NAME[b]} & {LOSS_NAME[l]} & {ms(r['bacc'])} & {ms(g['bacc'])} & {d('bacc'):+.1f} & "
+                     f"{ms(r['ext_bacc'])} & {ms(g['ext_bacc'])} & {d('ext_bacc'):+.1f} & {d('mel'):+.1f} {BS}{BS}")
+    return (f"{BS}begin{{tabular}}{{llccrccrr}}\n{BS}toprule\n & & {BS}multicolumn{{3}}{{c}}{{Internal test (bal. acc.)}} & "
+            f"{BS}multicolumn{{3}}{{c}}{{Official ISIC 2018 test (bal. acc.)}} & Mel. recall {BS}{BS}\n"
+            f"Backbone & Loss & Random & Grouped & $\\Delta$ & Random & Grouped & $\\Delta$ & $\\Delta$ internal {BS}{BS}\n{BS}midrule\n"
+            + "\n".join(lines) + f"\n{BS}bottomrule\n{BS}end{{tabular}}\n")
+
+
+def ranking_table(summ):
+    """Per backbone: rank of each loss by internal bal. acc. under each split, and by official-test bal. acc.
+    of the lesion-grouped models (the yardstick)."""
+    lines = []
+    for b in BB_ORDER:
+        ls = [l for l in LOSS_ORDER if (b, l, "random") in summ and (b, l, "grouped") in summ]
+        if len(ls) < 2:
             continue
-        r = summ[(b, l, "random")]
-        d = lambda key: 100 * (np.nanmean(r[key]) - np.nanmean(v[key]))
-        lines.append(f"{b} & {l} & {ms(r['bacc'])} & {ms(v['bacc'])} & {d('bacc'):+.1f} & {ms(r['ext_bacc'])} & {ms(v['ext_bacc'])} & {d('ext_bacc'):+.1f} & {d('mel'):+.1f} \\\\")
-    return ("\\begin{tabular}{llccrccrr}\n\\toprule\n & & \\multicolumn{3}{c}{Internal test (bal. acc.)} & \\multicolumn{3}{c}{Official ISIC 2018 test (bal. acc.)} & Mel. recall \\\\\n"
-            "Backbone & Loss & Random & Grouped & $\\Delta$ & Random & Grouped & $\\Delta$ & $\\Delta$ internal \\\\\n\\midrule\n"
-            + "\n".join(lines) + "\n\\bottomrule\n\\end{tabular}\n")
+        def ranks(key, sp):
+            vals = {l: mean(summ[(b, l, sp)][key]) for l in ls}
+            order = sorted(ls, key=lambda l: -vals[l])
+            return {l: order.index(l) + 1 for l in ls}
+        rr, rg, ro = ranks("bacc", "random"), ranks("bacc", "grouped"), ranks("ext_bacc", "grouped")
+        for i, l in enumerate(ls):
+            lines.append(f"{BB_NAME[b] if i == 0 else ''} & {LOSS_NAME[l]} & {rr[l]} & {rg[l]} & {ro[l]} {BS}{BS}")
+        lines.append(f"{BS}midrule")
+    if lines and lines[-1].endswith("midrule"):
+        lines.pop()
+    return (f"{BS}begin{{tabular}}{{llccc}}\n{BS}toprule\nBackbone & Loss & Rank, random split & Rank, grouped split & "
+            f"Rank, official test (grouped models) {BS}{BS}\n{BS}midrule\n" + "\n".join(lines) + f"\n{BS}bottomrule\n{BS}end{{tabular}}\n")
+
+
+def central_macros(summ):
+    m = ""
+    ps = pairs(summ)
+    if not ps:
+        return m
+    di = [100 * (mean(summ[(b, l, "random")]["bacc"]) - mean(summ[(b, l, "grouped")]["bacc"])) for b, l in ps]
+    de = [100 * (mean(summ[(b, l, "random")]["ext_bacc"]) - mean(summ[(b, l, "grouped")]["ext_bacc"])) for b, l in ps]
+    dm = [100 * (mean(summ[(b, l, "random")]["mel"]) - mean(summ[(b, l, "grouped")]["mel"])) for b, l in ps]
+    m += macro("nPairs", str(len(ps)))
+    m += macro("inflIntMean", f"{np.mean(di):.1f}") + macro("inflIntMin", f"{min(di):.1f}") + macro("inflIntMax", f"{max(di):.1f}")
+    m += macro("inflExtMean", f"{np.mean(de):+.1f}") + macro("inflExtMin", f"{min(de):+.1f}") + macro("inflExtMax", f"{max(de):+.1f}")
+    m += macro("inflMelMean", f"{np.mean(dm):.1f}") + macro("inflMelMin", f"{min(dm):.1f}") + macro("inflMelMax", f"{max(dm):.1f}")
+    # gap between internal estimate and official test, per split (mean over pairs)
+    gr = [100 * (mean(summ[(b, l, "random")]["bacc"]) - mean(summ[(b, l, "random")]["ext_bacc"])) for b, l in ps]
+    gg = [100 * (mean(summ[(b, l, "grouped")]["bacc"]) - mean(summ[(b, l, "grouped")]["ext_bacc"])) for b, l in ps]
+    m += macro("gapRandomMean", f"{np.mean(gr):+.1f}") + macro("gapGroupedMean", f"{np.mean(gg):+.1f}")
+    m += macro("gapGroupedAbsMean", f"{np.mean(np.abs(gg)):.1f}") + macro("gapRandomAbsMean", f"{np.mean(np.abs(gr)):.1f}")
+    seeds = sorted({s for v in summ.values() for s in v["seeds"]})
+    m += macro("seedsDone", ", ".join(map(str, seeds)))
+    m += macro("nRunsCentral", str(sum(v["n"] for v in summ.values())))
+    ext_n = [x for v in summ.values() for x in v["ext_n"] if not np.isnan(x)]
+    if ext_n:
+        m += macro("extTestN", f"{int(ext_n[0]):,}")
+    for b, l in ps:
+        p = BB_MACRO[b] + LOSS_MACRO[l]
+        r, g = summ[(b, l, "random")], summ[(b, l, "grouped")]
+        m += macro(p + "RandInt", pct(mean(r["bacc"]))) + macro(p + "GrpInt", pct(mean(g["bacc"])))
+        m += macro(p + "RandExt", pct(mean(r["ext_bacc"]))) + macro(p + "GrpExt", pct(mean(g["ext_bacc"])))
+        m += macro(p + "RandMel", pct(mean(r["mel"]))) + macro(p + "GrpMel", pct(mean(g["mel"])))
+        m += macro(p + "InflInt", f"{100 * (mean(r['bacc']) - mean(g['bacc'])):.1f}")
+    # best loss per backbone and split
+    for b in BB_ORDER:
+        ls = [l for l in LOSS_ORDER if (b, l, "grouped") in summ and (b, l, "random") in summ]
+        if not ls:
+            continue
+        for sp, key, tag in (("grouped", "bacc", "BestGrp"), ("random", "bacc", "BestRand"), ("grouped", "ext_bacc", "BestExt")):
+            best = max(ls, key=lambda l: mean(summ[(b, l, sp)][key]))
+            m += macro(BB_MACRO[b] + tag, LOSS_NAME[best])
+    return m
+
+
+# ----------------------------------------------------------------------------- XAI
+def xai_rows(runs):
+    rows = []
+    for (b, l, sp), rs in runs.items():
+        for r in rs:
+            if "xai" in r:
+                rows.append((b, l, sp, r["config"]["seed"], r["xai"]))
+    key = lambda t: (BB_ORDER.index(t[0]), LOSS_ORDER.index(t[1]), t[2] != "random")
+    return sorted(rows, key=key)
+
+
+def xai_table(rows):
+    lines = []
+    for b, l, sp, s, x in rows:
+        lines.append(f"{BB_NAME[b]} & {LOSS_NAME[l]} & {sp} & {x['deletion_auc_cam']:.3f} & {x['deletion_auc_random_smooth']:.3f} & "
+                     f"{pct(x['frac_images_cam_beats_smooth_deletion'], 0)} & {x['insertion_auc_cam']:.3f} & {x['insertion_auc_random_smooth']:.3f} & "
+                     f"{pct(x['frac_images_cam_beats_smooth_insertion'], 0)} & {pct(x['cam_in_mask_mean'], 0)} & {pct(x['mask_area_mean'], 0)} & "
+                     f"{x['randomisation_spearman_mean']:.2f} {BS}{BS}")
+    return (f"{BS}begin{{tabular}}{{lllccrccrrrr}}\n{BS}toprule\n & & & {BS}multicolumn{{3}}{{c}}{{Deletion AUC ($\\downarrow$)}} & "
+            f"{BS}multicolumn{{3}}{{c}}{{Insertion AUC ($\\uparrow$)}} & {BS}multicolumn{{2}}{{c}}{{Lesion mask (\\%)}} & Rand. {BS}{BS}\n"
+            f"Backbone & Loss & Split & CAM & Smooth rnd. & CAM wins \\% & CAM & Smooth rnd. & CAM wins \\% & Map inside & Mask area & $\\rho$ {BS}{BS}\n{BS}midrule\n"
+            + "\n".join(lines) + f"\n{BS}bottomrule\n{BS}end{{tabular}}\n")
+
+
+def xai_macros(rows):
+    if not rows:
+        return ""
+    m = macro("xaiN", str(rows[0][4]["n"]))
+    g = [x for _, _, sp, _, x in rows if sp == "grouped"]
+    allx = [x for *_, x in rows]
+    f = lambda xs, k: float(np.mean([x[k] for x in xs]))
+    m += macro("xaiInMaskMean", pct(f(allx, "cam_in_mask_mean"), 0)) + macro("xaiMaskAreaMean", pct(f(allx, "mask_area_mean"), 0))
+    m += macro("xaiDelWinMean", pct(f(allx, "frac_images_cam_beats_smooth_deletion"), 0))
+    m += macro("xaiInsWinMean", pct(f(allx, "frac_images_cam_beats_smooth_insertion"), 0))
+    m += macro("xaiDelWinPixMean", pct(f(allx, "frac_images_cam_beats_random_deletion"), 0))
+    m += macro("xaiInsWinPixMean", pct(f(allx, "frac_images_cam_beats_random_insertion"), 0))
+    rho = [x["randomisation_spearman_mean"] for x in allx]
+    m += macro("xaiRhoMin", f"{min(rho):.2f}") + macro("xaiRhoMax", f"{max(rho):.2f}")
+    m += macro("xaiNRuns", str(len(rows)))
+    return m
 
 
 def main():
@@ -107,14 +256,21 @@ def main():
     audit = json.load(open(os.path.join(a.results, "audit", "audit_leakage.json")))
     m += audit_macros(audit)
     open(os.path.join(a.out, "tables", "audit_fedisic.tex"), "w").write(audit_table(audit))
-    summ = central_summary(a.results)
+    runs = load_central(a.results)
+    summ = summarise(runs)
     if summ:
         open(os.path.join(a.out, "tables", "central.tex"), "w").write(central_table(summ))
         open(os.path.join(a.out, "tables", "inflation.tex"), "w").write(inflation_table(summ))
+        open(os.path.join(a.out, "tables", "ranking.tex"), "w").write(ranking_table(summ))
+        m += central_macros(summ)
         json.dump({f"{b}|{l}|{sp}": {k: (v[k].tolist() if hasattr(v[k], "tolist") else v[k]) for k in v}
                    for (b, l, sp), v in summ.items()}, open(os.path.join(a.results, "central_summary.json"), "w"), indent=1)
+    rows = xai_rows(runs)
+    if rows:
+        open(os.path.join(a.out, "tables", "xai.tex"), "w").write(xai_table(rows))
+        m += xai_macros(rows)
     open(os.path.join(a.out, "numbers.tex"), "w").write(m)
-    print("macros:", m.count("newcommand"), "central configs:", len(summ))
+    print("macros:", m.count("newcommand"), "central configs:", len(summ), "xai runs:", len(rows))
 
 
 if __name__ == "__main__":
