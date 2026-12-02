@@ -1,0 +1,179 @@
+{
+  "sources": {
+    "flamby_split": "https://raw.githubusercontent.com/owkin/FLamby/main/flamby/datasets/fed_isic2019/dataset_creation_scripts/train_test_split",
+    "ham_meta": "https://raw.githubusercontent.com/owkin/FLamby/main/flamby/datasets/fed_isic2019/HAM10000_metadata",
+    "isic19_meta": "https://isic-archive.s3.amazonaws.com/challenges/2019/ISIC_2019_Training_Metadata.csv"
+  },
+  "ham10000": {
+    "images": 10015,
+    "lesions": 7470,
+    "images_per_lesion_hist": {
+      "1": 5514,
+      "2": 1423,
+      "3": 490,
+      "4": 34,
+      "5": 5,
+      "6": 4
+    },
+    "images_in_multi_image_lesions": 4501,
+    "dx_counts": {
+      "bkl": 1099,
+      "nv": 6705,
+      "df": 115,
+      "mel": 1113,
+      "vasc": 142,
+      "bcc": 514,
+      "akiec": 327
+    },
+    "source_sites": {
+      "rosendahl": {
+        "images": 2259,
+        "lesions": 1552,
+        "dx_counts": {
+          "bkl": 490,
+          "df": 30,
+          "mel": 342,
+          "vasc": 3,
+          "bcc": 296,
+          "nv": 803,
+          "akiec": 295
+        }
+      },
+      "vidir_modern": {
+        "images": 3363,
+        "lesions": 1695,
+        "dx_counts": {
+          "bkl": 475,
+          "nv": 1832,
+          "df": 51,
+          "mel": 680,
+          "vasc": 82,
+          "bcc": 211,
+          "akiec": 32
+        }
+      },
+      "vidir_molemax": {
+        "images": 3954,
+        "lesions": 3954,
+        "dx_counts": {
+          "bkl": 124,
+          "df": 30,
+          "nv": 3720,
+          "mel": 24,
+          "vasc": 54,
+          "bcc": 2
+        }
+      },
+      "vienna_dias": {
+        "images": 439,
+        "lesions": 278,
+        "dx_counts": {
+          "bkl": 10,
+          "df": 4,
+          "mel": 67,
+          "vasc": 3,
+          "bcc": 5,
+          "nv": 350
+        }
+      }
+    }
+  },
+  "ham10000_random_80_20_split": {
+    "seeds": 10,
+    "leaky_test_fraction_mean": 0.3870194707938092,
+    "min": 0.36794807788317524,
+    "max": 0.4028956565152272
+  },
+  "flamby_fed_isic2019_released_split": {
+    "train_images": 18597,
+    "test_images": 4650,
+    "lesion_ids_shared_train_test": 2302,
+    "train_images_with_lesion_in_test": 6102,
+    "test_images_with_same_lesion_in_train": 3066,
+    "leaky_test_fraction": 0.6593548387096774,
+    "per_center": {
+      "BCN": {
+        "test": 2483,
+        "leaky": 2301,
+        "fraction": 0.9267015706806283,
+        "train": 9930
+      },
+      "HAM_vidir_molemax": {
+        "test": 791,
+        "leaky": 1,
+        "fraction": 0.0012642225031605564,
+        "train": 3163
+      },
+      "HAM_vidir_modern": {
+        "test": 672,
+        "leaky": 487,
+        "fraction": 0.7247023809523809,
+        "train": 2691
+      },
+      "HAM_rosendahl": {
+        "test": 452,
+        "leaky": 223,
+        "fraction": 0.49336283185840707,
+        "train": 1807
+      },
+      "MSK": {
+        "test": 164,
+        "leaky": 5,
+        "fraction": 0.03048780487804878,
+        "train": 655
+      },
+      "HAM_vienna_dias": {
+        "test": 88,
+        "leaky": 49,
+        "fraction": 0.5568181818181818,
+        "train": 351
+      }
+    },
+    "per_class": {
+      "MEL": {
+        "test": 853,
+        "leaky": 732,
+        "fraction": 0.8581477139507621
+      },
+      "NV": {
+        "test": 2242,
+        "leaky": 1154,
+        "fraction": 0.5147190008920607
+      },
+      "BCC": {
+        "test": 674,
+        "leaky": 554,
+        "fraction": 0.8219584569732937
+      },
+      "AK": {
+        "test": 155,
+        "leaky": 125,
+        "fraction": 0.8064516129032258
+      },
+      "BKL": {
+        "test": 476,
+        "leaky": 303,
+        "fraction": 0.6365546218487395
+      },
+      "DF": {
+        "test": 55,
+        "leaky": 42,
+        "fraction": 0.7636363636363637
+      },
+      "VASC": {
+        "test": 52,
+        "leaky": 39,
+        "fraction": 0.75
+      },
+      "SCC": {
+        "test": 143,
+        "leaky": 117,
+        "fraction": 0.8181818181818182
+      }
+    }
+  },
+  "isic2019_bcn": {
+    "images_with_lesion_id": 12413,
+    "lesions": 3576
+  }
+}
