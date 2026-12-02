@@ -261,6 +261,68 @@ def xai_macros(rows):
     return m
 
 
+# ----------------------------------------------------------------------------- federated
+FED_MODES = ["pooled", "fedavg", "fedprox", "local"]
+FED_NAME = {"pooled": "Pooled (all data in one place)", "fedavg": "FedAvg", "fedprox": "FedProx",
+            "local": "Local only (mean of 6 centres)"}
+CENTRE = {"0": "BCN", "1": "HAM molemax", "2": "HAM modern", "3": "HAM rosendahl", "4": "MSK", "5": "HAM dias"}
+
+
+def load_fed(results_dir):
+    runs = defaultdict(list)
+    for p in sorted(glob.glob(os.path.join(results_dir, "fed", "*.json"))):
+        r = json.load(open(p))
+        c = r["config"]
+        split = "released" if "released" in c["split_csv"] else "grouped"
+        if c["mode"] == "local":
+            vals = [v["pooled"]["balanced_accuracy"] for v in r["local"].values()]
+            mel = [v["pooled"]["per_class_recall"]["MEL"] for v in r["local"].values()]
+            site = [float(np.nanmean([m["balanced_accuracy"] for m in v["per_site"].values()])) for v in r["local"].values()]
+            runs[(c["mode"], split)].append({"bacc": float(np.mean(vals)), "mel": float(np.mean(mel)),
+                                             "site_bacc": float(np.mean(site)), "seed": c["seed"]})
+        else:
+            t = r["test"]
+            runs[(c["mode"], split)].append({"bacc": t["pooled"]["balanced_accuracy"],
+                                             "mel": t["pooled"]["per_class_recall"]["MEL"],
+                                             "site_bacc": float(np.nanmean([m["balanced_accuracy"] for m in t["per_site"].values()])),
+                                             "seed": c["seed"]})
+    return runs
+
+
+def fed_table(fr):
+    lines = []
+    for m in FED_MODES:
+        if (m, "released") not in fr and (m, "grouped") not in fr:
+            continue
+        cell = lambda sp, k: ms(np.array([x[k] for x in fr.get((m, sp), [])], dtype=float))
+        d = lambda k: (100 * (np.mean([x[k] for x in fr[(m, "released")]]) - np.mean([x[k] for x in fr[(m, "grouped")]]))
+                       if (m, "released") in fr and (m, "grouped") in fr else float("nan"))
+        dd = d("bacc")
+        lines.append(f"{FED_NAME[m]} & {cell('released', 'bacc')} & {cell('grouped', 'bacc')} & "
+                     f"{'--' if np.isnan(dd) else f'{dd:+.1f}'} & {cell('released', 'site_bacc')} & {cell('grouped', 'site_bacc')} & "
+                     f"{cell('released', 'mel')} & {cell('grouped', 'mel')} {BS}{BS}")
+    return (f"{BS}begin{{tabular}}{{lccrcccc}}\n{BS}toprule\n & {BS}multicolumn{{3}}{{c}}{{Bal. acc., pooled test (\\%)}} & "
+            f"{BS}multicolumn{{2}}{{c}}{{Mean per-centre bal. acc.}} & {BS}multicolumn{{2}}{{c}}{{Melanoma recall}} {BS}{BS}\n"
+            f"Training & Released & Grouped & $\\Delta$ & Released & Grouped & Released & Grouped {BS}{BS}\n{BS}midrule\n"
+            + "\n".join(lines) + f"\n{BS}bottomrule\n{BS}end{{tabular}}\n")
+
+
+def fed_macros(fr):
+    m = ""
+    tag = {"pooled": "Pooled", "fedavg": "FedAvg", "fedprox": "FedProx", "local": "Local"}
+    for mode in FED_MODES:
+        for sp, st in (("released", "Rel"), ("grouped", "Grp")):
+            if (mode, sp) in fr:
+                v = np.mean([x["bacc"] for x in fr[(mode, sp)]])
+                m += macro("fed" + tag[mode] + st, pct(v))
+        if (mode, "released") in fr and (mode, "grouped") in fr:
+            dv = 100 * (np.mean([x["bacc"] for x in fr[(mode, "released")]]) - np.mean([x["bacc"] for x in fr[(mode, "grouped")]]))
+            m += macro("fed" + tag[mode] + "Infl", f"{dv:.1f}")
+    seeds = sorted({x["seed"] for v in fr.values() for x in v})
+    m += macro("fedSeedsDone", ", ".join(map(str, seeds))) + macro("fedNRuns", str(sum(len(v) for v in fr.values())))
+    return m
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--results", required=True)
@@ -284,6 +346,10 @@ def main():
     if rows:
         open(os.path.join(a.out, "tables", "xai.tex"), "w").write(xai_table(rows))
         m += xai_macros(rows)
+    fr = load_fed(a.results)
+    if fr:
+        open(os.path.join(a.out, "tables", "fed.tex"), "w").write(fed_table(fr))
+        m += fed_macros(fr)
     open(os.path.join(a.out, "numbers.tex"), "w").write(m)
     print("macros:", m.count("newcommand"), "central configs:", len(summ), "xai runs:", len(rows))
 
