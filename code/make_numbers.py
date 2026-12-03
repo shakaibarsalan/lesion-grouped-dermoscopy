@@ -441,6 +441,103 @@ def fed_macros(fr):
     return m
 
 
+# ----------------------------------------------------------------------------- seen vs unseen lesions (per-image predictions)
+def _ci(a):
+    from scipy import stats
+    a = np.asarray(a, dtype=float)
+    m, se = a.mean(), a.std(ddof=1) / np.sqrt(len(a))
+    t = stats.t.ppf(0.975, len(a) - 1)
+    return 100 * m, 100 * (m - t * se), 100 * (m + t * se), int((a > 0).sum()), len(a)
+
+
+def seen_unseen_parts(path):
+    if not os.path.exists(path):
+        return None
+    d = json.load(open(path))
+    rows = []
+    C = d.get("central", {})
+    groups = [("HAM10000 random split, all backbones", list(C.values()), "C")]
+    for b in ("effb0", "resnet50", "vits"):
+        groups.append((f"\quad {BB_NAME.get(b, b)}", [v for k, v in C.items() if k.startswith(b + "_")], "C" + b))
+    F = d.get("fed", {})
+    for mode, nm in (("pooled", "Pooled"), ("fedavg", "FedAvg"), ("fedprox", "FedProx")):
+        groups.append((f"Fed-ISIC2019 released fold, {nm}", [v for k, v in F.items() if f"_{mode}_" in k and k.startswith("fed_")], "F" + mode))
+    return d, groups
+
+
+def seen_unseen_table(parts):
+    d, groups = parts
+    lines = []
+    for name, R, key in groups:
+        if not R:
+            continue
+        mk = "random_model" if key.startswith("C") else "released_model"
+        g = lambda f: 100 * np.mean([f(v) for v in R])
+        cc = [v["common_unseen"] for v in R if "common_unseen" in v]
+        gd = [c[mk]["balanced_accuracy"] - c["grouped_model"]["balanced_accuracy"] for c in cc]
+        gap = _ci(gd) if len(cc) > 1 else None
+        if gap and len(cc) < 5:  # too few runs for a t interval: show the range instead
+            gap = (gap[0], 100 * min(gd), 100 * max(gd), None, None)
+        lines.append(f"{name} & {len(R)} & {g(lambda v: v['seen_frac']):.1f} & {g(lambda v: v['all']['balanced_accuracy']):.1f} & "
+                     f"{g(lambda v: v['seen']['balanced_accuracy']):.1f} & {g(lambda v: v['unseen']['balanced_accuracy']):.1f} & "
+                     f"{g(lambda v: v['grouped_ref_bacc']):.1f} & "
+                     + ((f"{gap[0]:+.1f} [{gap[1]:+.1f}, {gap[2]:+.1f}]" if gap[3] is not None else
+                         f"{gap[0]:+.1f} (range {gap[1]:+.1f} to {gap[2]:+.1f})") if gap else "--") + f" {BS}{BS}")
+    return (f"{BS}begin{{tabular}}{{lrrrrrrl}}\n{BS}toprule\n & & Seen-lesion & {BS}multicolumn{{3}}{{c}}{{Leaky-split model}} & "
+            f"Grouped & Same images, {BS}{BS}\n"
+            f"Models & Runs & test images ({BS}%) & All & Seen & Unseen & model & leaky $-$ grouped{BS}textsuperscript{{a}} {BS}{BS}\n{BS}midrule\n"
+            + "\n".join(lines) + f"\n{BS}bottomrule\n{BS}end{{tabular}}\n")
+
+
+def seen_unseen_macros(parts):
+    d, groups = parts
+    m = ""
+    C = list(d["central"].values())
+    tag = lambda x: f"{x:.1f}"
+    m += macro("suNRuns", str(len(C))) + macro("suNMissing", str(42 - len(C)))
+    m += macro("suSeenFrac", pct(np.mean([v["seen_frac"] for v in C])))
+    for k, f in (("All", lambda v: v["all"]["balanced_accuracy"]), ("Seen", lambda v: v["seen"]["balanced_accuracy"]),
+                 ("Unseen", lambda v: v["unseen"]["balanced_accuracy"]), ("Grouped", lambda v: v["grouped_ref_bacc"])):
+        m += macro("su" + k, pct(np.mean([f(v) for v in C])))
+    for k, arr in (("SeenMinusUnseen", [v["seen"]["balanced_accuracy"] - v["unseen"]["balanced_accuracy"] for v in C]),
+                   ("AllMinusUnseen", [v["all"]["balanced_accuracy"] - v["unseen"]["balanced_accuracy"] for v in C]),
+                   ("UnseenMinusGrouped", [v["unseen"]["balanced_accuracy"] - v["grouped_ref_bacc"] for v in C]),
+                   ("Infl", [v["all"]["balanced_accuracy"] - v["grouped_ref_bacc"] for v in C])):
+        mu, lo, hi, pos, n = _ci(arr)
+        m += macro("su" + k, tag(mu)) + macro("su" + k + "Lo", tag(lo)) + macro("su" + k + "Hi", tag(hi))
+        m += macro("su" + k + "Pos", str(pos)) + macro("su" + k + "N", str(n))
+    cc = [v["common_unseen"] for v in C if "common_unseen" in v]
+    for k, met in (("Common", "balanced_accuracy"), ("CommonFone", "macro_f1")):
+        mu, lo, hi, pos, n = _ci([c["random_model"][met] - c["grouped_model"][met] for c in cc])
+        m += macro("su" + k, tag(mu)) + macro("su" + k + "Lo", tag(lo)) + macro("su" + k + "Hi", tag(hi))
+        m += macro("su" + k + "Pos", str(pos)) + macro("su" + k + "N", str(n))
+    m += macro("suCommonRandModel", pct(np.mean([c["random_model"]["balanced_accuracy"] for c in cc])))
+    m += macro("suCommonGrpModel", pct(np.mean([c["grouped_model"]["balanced_accuracy"] for c in cc])))
+    m += macro("suGroupedOwnCommonRuns", pct(np.mean([v["grouped_ref_bacc"] for v in C if "common_unseen" in v])))
+    m += macro("suCommonImgLo", str(min(c["random_model"]["n"] for c in cc))) + macro("suCommonImgHi", str(max(c["random_model"]["n"] for c in cc)))
+    for b in ("effb0", "resnet50", "vits"):
+        cb = [v["common_unseen"] for k, v in d["central"].items() if k.startswith(b + "_") and "common_unseen" in v]
+        if len(cb) > 1:
+            mu, lo, hi, pos, n = _ci([c["random_model"]["balanced_accuracy"] - c["grouped_model"]["balanced_accuracy"] for c in cb])
+            m += macro("suCommon" + BB_MACRO[b], tag(mu)) + macro("suCommon" + BB_MACRO[b] + "Lo", tag(lo)) + macro("suCommon" + BB_MACRO[b] + "Hi", tag(hi))
+    nv = [v["unseen"]["class_counts"].get("nv", 0) / v["unseen"]["n"] for v in C]
+    m += macro("suUnseenNvShare", pct(np.mean(nv), 0))
+    F = d.get("fed", {})
+    for mode, nm in (("pooled", "Pooled"), ("fedavg", "FedAvg"), ("fedprox", "FedProx")):
+        R = [v for k, v in F.items() if f"_{mode}_" in k and k.startswith("fed_")]
+        if not R:
+            continue
+        for k, f in (("Seen", lambda v: v["seen"]["balanced_accuracy"]), ("Unseen", lambda v: v["unseen"]["balanced_accuracy"])):
+            m += macro("suFed" + nm + k, pct(np.mean([f(v) for v in R])))
+        cg = [v["common_unseen"]["released_model"]["balanced_accuracy"] - v["common_unseen"]["grouped_model"]["balanced_accuracy"] for v in R]
+        m += macro("suFed" + nm + "Common", tag(100 * np.mean(cg)))
+        m += macro("suFed" + nm + "CommonMin", tag(100 * min(cg))) + macro("suFed" + nm + "CommonMax", tag(100 * max(cg)))
+        m += macro("suFed" + nm + "CommonGrpModel", pct(np.mean([v["common_unseen"]["grouped_model"]["balanced_accuracy"] for v in R])))
+        m += macro("suFed" + nm + "CommonImgLo", str(min(v["common_unseen"]["grouped_model"]["n"] for v in R)))
+        m += macro("suFed" + nm + "CommonImgHi", str(max(v["common_unseen"]["grouped_model"]["n"] for v in R)))
+    return m
+
+
 def split_macros(splits_dir):
     import csv
     m, test_l, val_l = "", [], []
@@ -489,6 +586,10 @@ def main():
     if fr:
         open(os.path.join(a.out, "tables", "fed.tex"), "w").write(fed_table(fr))
         m += fed_macros(fr)
+    su = seen_unseen_parts(os.path.join(a.results, "seen_unseen.json"))
+    if su:
+        open(os.path.join(a.out, "tables", "seenunseen.tex"), "w").write(seen_unseen_table(su))
+        m += seen_unseen_macros(su)
     open(os.path.join(a.out, "numbers.tex"), "w").write(m)
     print("macros:", m.count("newcommand"), "central configs:", len(summ), "xai runs:", len(rows))
 
