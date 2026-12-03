@@ -1,0 +1,42 @@
+{
+ "n_ham": 10015,
+ "same_lesion_pairs": {
+  "n": 3207,
+  "cos_quantiles": {
+   "0.05": 0.5902,
+   "0.1": 0.6482,
+   "0.25": 0.7425,
+   "0.5": 0.8311
+  },
+  "phash_percentiles": {
+   "p50": 26.0,
+   "p75": 32.0,
+   "p90": 34.0,
+   "p95": 36.0
+  }
+ },
+ "ham_cross_lesion_neighbour_pairs": {
+  "cos>=0.9": 3337,
+  "cos>=0.93": 206,
+  "cos>=0.95": 6,
+  "cos>=0.97": 1,
+  "cos>=0.99": 0,
+  "phash<=4": 5,
+  "phash<=8": 31,
+  "phash<=12": 190
+ },
+ "ham_cross_lesion_images_with_cos>=same_p10": 9942,
+ "test_vs_ham": {
+  "n_test": 1511,
+  "cos>=0.9": 225,
+  "cos>=0.93": 30,
+  "cos>=0.95": 2,
+  "cos>=0.97": 0,
+  "cos>=0.99": 0,
+  "phash<=4": 20,
+  "phash<=8": 219,
+  "phash<=12": 867,
+  "cos>=same_p10": 1487,
+  "cos>=same_p50": 878
+ }
+}

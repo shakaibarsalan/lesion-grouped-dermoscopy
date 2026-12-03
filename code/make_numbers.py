@@ -387,9 +387,13 @@ def xai_macros(rows):
         m += macro(p + "Lift", f"{np.mean([x['cam_in_mask_mean'] / x['mask_area_mean'] for x in xs]):.2f}")
         m += macro(p + "InsWinMatched", pct(float(np.mean([_matched(x, b, "insertion") for x in xs])), 0))
         m += macro(p + "DelWinMatched", pct(float(np.mean([_matched(x, b, "deletion") for x in xs])), 0))
-        ins = [x["frac_images_cam_beats_smooth_insertion"] for x in xs]
-        m += macro(p + "InsWinMin", pct(min(ins), 0)) + macro(p + "InsWinMax", pct(max(ins), 0))
-        m += macro(p + "InsWinBelowHalf", str(sum(v < 0.5 for v in ins)))
+        half = 1.96 * (0.25 / n) ** 0.5
+        for kind, K in (("insertion", "Ins"), ("deletion", "Del")):
+            v = [_matched(x, b, kind) for x in xs]  # per-model win rates against the matched baseline
+            m += macro(p + K + "WinMin", pct(min(v), 0)) + macro(p + K + "WinMax", pct(max(v), 0))
+            m += macro(p + K + "WinBelowHalf", str(sum(t < 0.5 for t in v)))
+            m += macro(p + K + "WinAboveChance", str(sum(t > 0.5 + half for t in v)))
+            m += macro(p + K + "WinBelowChance", str(sum(t < 0.5 - half for t in v)))
     for b in BB_ORDER:
         xs = [x for bb, _, _, _, x in rows if bb == b]
         if xs:
@@ -402,6 +406,11 @@ def xai_macros(rows):
             m += macro("xaiInMask" + st, pct(f(xs, "cam_in_mask_mean"), 0))
             m += macro("xaiInsWin" + st, pct(f(xs, "frac_images_cam_beats_smooth_insertion"), 0))
             m += macro("xaiDelWin" + st, pct(f(xs, "frac_images_cam_beats_smooth_deletion"), 0))
+    for sp, st in (("random", "Rand"), ("grouped", "Grp"), (None, "All")):
+        xs = [(bb, x) for bb, _, s_, _, x in rows if sp is None or s_ == sp]
+        if xs:
+            for kind, K in (("insertion", "Ins"), ("deletion", "Del")):
+                m += macro("xai" + K + "WinMatched" + st, pct(float(np.mean([_matched(x, bb, kind) for bb, x in xs])), 0))
     return m
 
 

@@ -1,0 +1,343 @@
+{
+ "config": {
+  "run_id": "xai_vits_cbfocal_random_s2",
+  "split_csv": "/tmp/sbdata/splits/ham_random_seed2.csv",
+  "cache_npy": "/tmp/sbdata/ham_256.npy",
+  "ids_csv": "/tmp/sbdata/ham_ids.csv",
+  "out_dir": "/kaggle/working/results/central",
+  "backbone": "vits",
+  "loss": "cbfocal",
+  "seed": 2,
+  "epochs": 15,
+  "batch": 64,
+  "lr": 0.0001,
+  "wd": 0.05,
+  "label_col": "label",
+  "id_col": "image_id",
+  "split_col": "split",
+  "class_names": [
+   "akiec",
+   "bcc",
+   "bkl",
+   "df",
+   "mel",
+   "nv",
+   "vasc"
+  ],
+  "save_ckpt": false,
+  "workers": 2,
+  "xai_n": 400,
+  "mask_npy": "/tmp/sbdata/ham_masks_256.npy",
+  "ext_csv": "/tmp/sbdata/isic18_test.csv",
+  "ext_cache_npy": "/tmp/sbdata/isic18test_256.npy",
+  "ext_ids_csv": "/tmp/sbdata/isic18_test_ids.csv"
+ },
+ "history": [
+  {
+   "epoch": 1,
+   "val_bacc": 0.7273082822186047,
+   "val_macro_f1": 0.6424475043148092,
+   "time_s": 26.9
+  },
+  {
+   "epoch": 2,
+   "val_bacc": 0.7588349836248997,
+   "val_macro_f1": 0.6416115992057707,
+   "time_s": 53.7
+  },
+  {
+   "epoch": 3,
+   "val_bacc": 0.7985778637979817,
+   "val_macro_f1": 0.7140490879052127,
+   "time_s": 80.4
+  },
+  {
+   "epoch": 4,
+   "val_bacc": 0.7433858959257178,
+   "val_macro_f1": 0.7046641491806156,
+   "time_s": 107.2
+  },
+  {
+   "epoch": 5,
+   "val_bacc": 0.8262732134549519,
+   "val_macro_f1": 0.7183366008692847,
+   "time_s": 133.9
+  },
+  {
+   "epoch": 6,
+   "val_bacc": 0.8247707121280431,
+   "val_macro_f1": 0.7570629477977319,
+   "time_s": 160.4
+  },
+  {
+   "epoch": 7,
+   "val_bacc": 0.8399238554199046,
+   "val_macro_f1": 0.7811989957617697,
+   "time_s": 186.8
+  },
+  {
+   "epoch": 8,
+   "val_bacc": 0.8483419830215266,
+   "val_macro_f1": 0.78062357188299,
+   "time_s": 213.1
+  },
+  {
+   "epoch": 9,
+   "val_bacc": 0.8563622588644538,
+   "val_macro_f1": 0.8138488672986458,
+   "time_s": 239.5
+  },
+  {
+   "epoch": 10,
+   "val_bacc": 0.8601941565067114,
+   "val_macro_f1": 0.8047993984693601,
+   "time_s": 265.7
+  },
+  {
+   "epoch": 11,
+   "val_bacc": 0.8575544633490201,
+   "val_macro_f1": 0.804373521657121,
+   "time_s": 291.6
+  },
+  {
+   "epoch": 12,
+   "val_bacc": 0.8620970365483096,
+   "val_macro_f1": 0.8166532937783108,
+   "time_s": 317.5
+  },
+  {
+   "epoch": 13,
+   "val_bacc": 0.8618922298465759,
+   "val_macro_f1": 0.8108586458386186,
+   "time_s": 342.8
+  },
+  {
+   "epoch": 14,
+   "val_bacc": 0.8642336292029006,
+   "val_macro_f1": 0.8202656235428444,
+   "time_s": 368.4
+  },
+  {
+   "epoch": 15,
+   "val_bacc": 0.8635939703542864,
+   "val_macro_f1": 0.8187363506801865,
+   "time_s": 393.5
+  }
+ ],
+ "best_epoch": 14,
+ "test": {
+  "n": 2003,
+  "accuracy": 0.853719420868697,
+  "balanced_accuracy": 0.848686926667683,
+  "macro_f1": 0.8194819579900922,
+  "per_class_recall": {
+   "akiec": 0.6923076923076923,
+   "bcc": 0.8543689320388349,
+   "bkl": 0.7954545454545454,
+   "df": 0.9130434782608695,
+   "mel": 0.8116591928251121,
+   "nv": 0.8739746457867263,
+   "vasc": 1.0
+  },
+  "per_class_auc": {
+   "akiec": 0.9888306739699929,
+   "bcc": 0.9947317322432294,
+   "bkl": 0.9703079590067812,
+   "df": 0.9990557751427316,
+   "mel": 0.9522799415528795,
+   "nv": 0.9802589040509517,
+   "vasc": 0.9999095840867993
+  },
+  "macro_auc": 0.9836249385790522,
+  "confusion": [
+   [
+    45,
+    3,
+    15,
+    0,
+    2,
+    0,
+    0
+   ],
+   [
+    2,
+    88,
+    9,
+    1,
+    1,
+    1,
+    1
+   ],
+   [
+    6,
+    6,
+    175,
+    1,
+    17,
+    15,
+    0
+   ],
+   [
+    0,
+    1,
+    1,
+    21,
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    22,
+    1,
+    181,
+    19,
+    0
+   ],
+   [
+    2,
+    7,
+    37,
+    1,
+    120,
+    1172,
+    2
+   ],
+   [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    28
+   ]
+  ]
+ },
+ "train_counts": [
+  229,
+  360,
+  769,
+  80,
+  779,
+  4694,
+  100
+ ],
+ "gpu": "Tesla T4",
+ "wall_s": 396.0,
+ "ext_test": {
+  "n": 1511,
+  "accuracy": 0.8107213765718068,
+  "balanced_accuracy": 0.7570803517149179,
+  "macro_f1": 0.7541932117965319,
+  "per_class_recall": {
+   "akiec": 0.5581395348837209,
+   "bcc": 0.7849462365591398,
+   "bkl": 0.7788018433179723,
+   "df": 0.7727272727272727,
+   "mel": 0.7602339181286549,
+   "nv": 0.8447136563876652,
+   "vasc": 0.8
+  },
+  "per_class_auc": {
+   "akiec": 0.9756035739180027,
+   "bcc": 0.9861458665089404,
+   "bkl": 0.9527845639926209,
+   "df": 0.9871878292123691,
+   "mel": 0.9315614907916557,
+   "nv": 0.9594118248697774,
+   "vasc": 0.9980255516840884
+  },
+  "macro_auc": 0.9701029572824934,
+  "confusion": [
+   [
+    24,
+    1,
+    11,
+    1,
+    3,
+    3,
+    0
+   ],
+   [
+    4,
+    73,
+    8,
+    2,
+    3,
+    3,
+    0
+   ],
+   [
+    4,
+    5,
+    169,
+    0,
+    20,
+    18,
+    1
+   ],
+   [
+    2,
+    2,
+    1,
+    34,
+    1,
+    4,
+    0
+   ],
+   [
+    2,
+    0,
+    11,
+    0,
+    130,
+    26,
+    2
+   ],
+   [
+    3,
+    7,
+    42,
+    2,
+    85,
+    767,
+    2
+   ],
+   [
+    0,
+    1,
+    1,
+    0,
+    0,
+    5,
+    28
+   ]
+  ]
+ },
+ "xai": {
+  "n": 400,
+  "deletion_auc_cam": 0.6171518640592695,
+  "deletion_auc_random": 0.7269806535542012,
+  "insertion_auc_cam": 0.7198887132946402,
+  "insertion_auc_random": 0.7251407178491354,
+  "frac_images_cam_beats_random_deletion": 0.7925,
+  "frac_images_cam_beats_random_insertion": 0.375,
+  "deletion_auc_random_smooth": 0.6735566628538072,
+  "insertion_auc_random_smooth": 0.6731629972625524,
+  "frac_images_cam_beats_smooth_deletion": 0.6075,
+  "frac_images_cam_beats_smooth_insertion": 0.68,
+  "deletion_auc_random_s14": 0.6716857120580971,
+  "insertion_auc_random_s14": 0.6721213281899691,
+  "frac_images_cam_beats_s14_deletion": 0.6325,
+  "frac_images_cam_beats_s14_insertion": 0.6575,
+  "cam_in_mask_mean": 0.45465321698924527,
+  "mask_area_mean": 0.40496611028444024,
+  "cam_in_mask_correct": 0.4447405667181182,
+  "cam_in_mask_wrong": 0.5108249018589656,
+  "randomisation_spearman_mean": -0.16183443049045013,
+  "randomisation_spearman_std": 0.26478532611359734,
+  "time_s": 262.2
+ }
+}

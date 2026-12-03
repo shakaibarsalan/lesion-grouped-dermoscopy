@@ -1,0 +1,26 @@
+{
+ "note": "Manual visual check of the montages made by code/neardup.py (112 px tiles of the 256 px caches), done on 3 Dec 2026 by the analysis author, not by a dermatologist. 'same' = same lesion shape, hairs and background in both images; 'possible' = similar enough that the same lesion cannot be ruled out.",
+ "ham_cross_lesion_top48": {
+  "n_inspected": 48,
+  "same": [
+   ["ISIC_0033173", "ISIC_0029152", "HAM_0003813", "HAM_0003816", "nv", "nv", 0.972, 16],
+   ["ISIC_0033421", "ISIC_0033481", "HAM_0004196", "HAM_0004198", "nv", "nv", 0.964, 10],
+   ["ISIC_0027820", "ISIC_0028209", "HAM_0001310", "HAM_0002096", "bkl", "bkl", 0.952, 24],
+   ["ISIC_0027027", "ISIC_0029036", "HAM_0007604", "HAM_0000955", "bkl", "bkl", 0.948, 6],
+   ["ISIC_0030074", "ISIC_0025226", "HAM_0000140", "HAM_0004919", "nv", "nv", 0.947, 2],
+   ["ISIC_0034248", "ISIC_0034228", "HAM_0004214", "HAM_0004213", "nv", "nv", 0.939, 4]
+  ],
+  "possible": [
+   ["ISIC_0024629", "ISIC_0029625", "HAM_0005793", "HAM_0004292", "nv", "nv", 0.946, 38]
+  ]
+ },
+ "test_vs_ham_top48": {
+  "n_inspected": 48,
+  "same": [],
+  "possible": [
+   ["ISIC_0034980", "ISIC_0027202", "HAM_0001011", "bkl (test label bkl)", 0.941],
+   ["ISIC_0035212", "ISIC_0032498", "HAM_0001011", "bkl (test label bkl)", 0.935]
+  ],
+  "comment": "Both possible matches point to the same HAM10000 lesion (HAM_0001011, BKL), and both test images are labelled BKL."
+ }
+}
