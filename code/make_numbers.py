@@ -154,17 +154,17 @@ def ranking_table(summ):
             vals = {l: mean(summ[(b, l, sp)][key]) for l in ls}
             order = sorted(ls, key=lambda l: -vals[l])
             return {l: order.index(l) + 1 for l in ls}
-        rr, rg, ro = ranks("bacc", "random"), ranks("bacc", "grouped"), ranks("ext_bacc", "grouped")
+        rr, rg, ro, rro = ranks("bacc", "random"), ranks("bacc", "grouped"), ranks("ext_bacc", "grouped"), ranks("ext_bacc", "random")
         for i, l in enumerate(ls):
-            lines.append(f"{BB_NAME[b] if i == 0 else ''} & {LOSS_NAME[l]} & {rr[l]} & {rg[l]} & {ro[l]} {BS}{BS}")
+            lines.append(f"{BB_NAME[b] if i == 0 else ''} & {LOSS_NAME[l]} & {rr[l]} & {rg[l]} & {ro[l]} & {rro[l]} {BS}{BS}")
         lines.append(f"{BS}midrule")
     if lines and lines[-1].endswith("midrule"):
         lines.pop()
-    return (f"{BS}begin{{tabular}}{{llccc}}\n{BS}toprule\nBackbone & Loss & Rank, random split & Rank, grouped split & "
-            f"Rank, official test (grouped models) {BS}{BS}\n{BS}midrule\n" + "\n".join(lines) + f"\n{BS}bottomrule\n{BS}end{{tabular}}\n")
+    return (f"{BS}begin{{tabular}}{{llcccc}}\n{BS}toprule\n & & {BS}multicolumn{{2}}{{c}}{{Internal test}} & {BS}multicolumn{{2}}{{c}}{{Official test}} {BS}{BS}\n"
+            f"Backbone & Loss & Random split & Grouped split & Grouped models & Random models {BS}{BS}\n{BS}midrule\n" + "\n".join(lines) + f"\n{BS}bottomrule\n{BS}end{{tabular}}\n")
 
 
-def central_macros(summ):
+def central_macros(summ, runs_global=None):
     m = ""
     ps = pairs(summ)
     if not ps:
@@ -194,6 +194,32 @@ def central_macros(summ):
         m += macro(p + "RandExt", pct(mean(r["ext_bacc"]))) + macro(p + "GrpExt", pct(mean(g["ext_bacc"])))
         m += macro(p + "RandMel", pct(mean(r["mel"]))) + macro(p + "GrpMel", pct(mean(g["mel"])))
         m += macro(p + "InflInt", f"{100 * (mean(r['bacc']) - mean(g['bacc'])):.1f}")
+    # seed-level pairs (same backbone, loss and seed under both splits)
+    sp_int, sp_ext = [], []
+    for b, l in ps:
+        r_s = {r["config"]["seed"]: r for r in runs_global[(b, l, "random")]}
+        g_s = {r["config"]["seed"]: r for r in runs_global[(b, l, "grouped")]}
+        for sd in sorted(set(r_s) & set(g_s)):
+            sp_int.append(r_s[sd]["test"]["balanced_accuracy"] - g_s[sd]["test"]["balanced_accuracy"])
+            sp_ext.append(r_s[sd]["ext_test"]["balanced_accuracy"] - g_s[sd]["ext_test"]["balanced_accuracy"])
+    m += macro("nSeedPairs", str(len(sp_int)))
+    m += macro("nSeedPairsIntPositive", str(sum(1 for x in sp_int if x > 0)))
+    m += macro("nSeedPairsExtPositive", str(sum(1 for x in sp_ext if x > 0)))
+    from scipy import stats as _st
+    de_a = np.array(de)
+    half = _st.t.ppf(0.975, len(de_a) - 1) * de_a.std(ddof=1) / np.sqrt(len(de_a))
+    m += macro("inflExtCILow", f"{de_a.mean() - half:+.1f}") + macro("inflExtCIHigh", f"{de_a.mean() + half:+.1f}")
+    di_a = np.array(di)
+    half_i = _st.t.ppf(0.975, len(di_a) - 1) * di_a.std(ddof=1) / np.sqrt(len(di_a))
+    m += macro("inflIntCILow", f"{di_a.mean() - half_i:.1f}") + macro("inflIntCIHigh", f"{di_a.mean() + half_i:.1f}")
+    dme = [100 * (mean(summ[(b, l, "random")]["ext_mel"]) - mean(summ[(b, l, "grouped")]["ext_mel"])) for b, l in ps]
+    m += macro("inflMelExtMean", f"{np.mean(dme):+.1f}")
+    # pair closest to the median internal inflation, as a typical example
+    med = np.median(di)
+    bt, lt = ps[int(np.argmin([abs(x - med) for x in di]))]
+    m += macro("typBackbone", BB_NAME[bt]) + macro("typLoss", LOSS_NAME[lt])
+    for key, nm in (("bacc", "Int"), ("ext_bacc", "Ext")):
+        m += macro("typRand" + nm, pct(mean(summ[(bt, lt, "random")][key]))) + macro("typGrp" + nm, pct(mean(summ[(bt, lt, "grouped")][key])))
     m += macro("nPairsIntPositive", str(sum(1 for x in di if x > 0)))
     m += macro("nPairsExtPositive", str(sum(1 for x in de if x > 0)))
     # rank agreement with the official test, using each split's own models as the reference too
@@ -237,6 +263,40 @@ def central_macros(summ):
         for sp, key, tag in (("grouped", "bacc", "BestGrp"), ("random", "bacc", "BestRand"), ("grouped", "ext_bacc", "BestExt")):
             best = max(ls, key=lambda l: mean(summ[(b, l, sp)][key]))
             m += macro(BB_MACRO[b] + tag, LOSS_NAME[best])
+    return m
+
+
+def perclass_table(runs):
+    cls = ["akiec", "bcc", "bkl", "df", "mel", "nv", "vasc"]
+    lines = []
+    for b in BB_ORDER:
+        for l in LOSS_ORDER:
+            rs = runs.get((b, l, "grouped"))
+            if not rs:
+                continue
+            cells = []
+            for c in cls:
+                v = np.mean([r["test"]["per_class_recall"][c] for r in rs])
+                cells.append(f"{100 * v:.0f}")
+            lines.append(f"{BB_NAME[b]} & {LOSS_NAME[l]} & " + " & ".join(cells) + f" {BS}{BS}")
+    return (f"{BS}begin{{tabular}}{{ll" + "c" * len(cls) + f"}}\n{BS}toprule\nBackbone & Loss & " + " & ".join(c.upper() for c in cls)
+            + f" {BS}{BS}\n{BS}midrule\n" + "\n".join(lines) + f"\n{BS}bottomrule\n{BS}end{{tabular}}\n")
+
+
+def split_size_macros(splits_dir):
+    import csv
+    m = ""
+    rows = list(csv.DictReader(open(os.path.join(splits_dir, "ham_grouped_seed0.csv"))))
+    for part in ("train", "val", "test"):
+        m += macro("hamGrp" + part.capitalize() + "N", f"{sum(1 for r in rows if r['split'] == part):,}")
+    m += macro("hamGrpTrainLesions", f"{len({r['lesion_id'] for r in rows if r['split'] == 'train'}):,}")
+    rows = list(csv.DictReader(open(os.path.join(splits_dir, "ham_random_seed0.csv"))))
+    m += macro("hamRandTrainLesions", f"{len({r['lesion_id'] for r in rows if r['split'] == 'train'}):,}")
+    tests = []
+    for sd in (0, 1, 2):
+        rows = list(csv.DictReader(open(os.path.join(splits_dir, f"fedisic_grouped_seed{sd}.csv"))))
+        tests.append(sum(1 for r in rows if r["fold"] == "test"))
+    m += macro("fedGrpTestMin", f"{min(tests):,}") + macro("fedGrpTestMax", f"{max(tests):,}")
     return m
 
 
@@ -296,9 +356,15 @@ def xai_macros(rows):
         m += macro(p + "MaskArea", pct(f(xs, "mask_area_mean"), 0))
         m += macro(p + "N", str(len(xs)))
         m += macro(p + "Lift", f"{np.mean([x['cam_in_mask_mean'] / x['mask_area_mean'] for x in xs]):.2f}")
+    for b in BB_ORDER:
+        xs = [x for bb, _, _, _, x in rows if bb == b]
+        if xs:
+            m += macro("xai" + BB_MACRO[b] + "Rho", f"{np.mean([x['randomisation_spearman_mean'] for x in xs]):.2f}")
+            m += macro("xai" + BB_MACRO[b] + "InsWinList", ", ".join(pct(x["frac_images_cam_beats_smooth_insertion"], 0) for x in xs))
     for sp, st in (("random", "Rand"), ("grouped", "Grp")):
         xs = [x for _, _, s_, _, x in rows if s_ == sp]
         if xs:
+            m += macro("xaiLift" + st, f"{np.mean([x['cam_in_mask_mean'] / x['mask_area_mean'] for x in xs]):.2f}")
             m += macro("xaiInMask" + st, pct(f(xs, "cam_in_mask_mean"), 0))
             m += macro("xaiInsWin" + st, pct(f(xs, "frac_images_cam_beats_smooth_insertion"), 0))
             m += macro("xaiDelWin" + st, pct(f(xs, "frac_images_cam_beats_smooth_deletion"), 0))
@@ -403,6 +469,7 @@ def main():
     audit = json.load(open(os.path.join(a.results, "audit", "audit_leakage.json")))
     m += audit_macros(audit)
     m += split_macros(os.path.join(a.results, "..", "splits"))
+    m += split_size_macros(os.path.join(a.results, "..", "splits"))
     open(os.path.join(a.out, "tables", "audit_fedisic.tex"), "w").write(audit_table(audit))
     runs = load_central(a.results)
     summ = summarise(runs)
@@ -410,7 +477,8 @@ def main():
         open(os.path.join(a.out, "tables", "central.tex"), "w").write(central_table(summ))
         open(os.path.join(a.out, "tables", "inflation.tex"), "w").write(inflation_table(summ))
         open(os.path.join(a.out, "tables", "ranking.tex"), "w").write(ranking_table(summ))
-        m += central_macros(summ)
+        open(os.path.join(a.out, "tables", "perclass.tex"), "w").write(perclass_table(runs))
+        m += central_macros(summ, runs)
         json.dump({f"{b}|{l}|{sp}": {k: (v[k].tolist() if hasattr(v[k], "tolist") else v[k]) for k in v}
                    for (b, l, sp), v in summ.items()}, open(os.path.join(a.results, "central_summary.json"), "w"), indent=1)
     rows = xai_rows(runs)
