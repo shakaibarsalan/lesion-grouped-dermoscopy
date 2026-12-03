@@ -370,6 +370,10 @@ def run_central(cfg: CentralCfg):
             "insertion_auc_random_smooth": float(df_x.ins_rand_smooth.mean()),
             "frac_images_cam_beats_smooth_deletion": float((df_x.del_cam < df_x.del_rand_smooth).mean()),
             "frac_images_cam_beats_smooth_insertion": float((df_x.ins_cam > df_x.ins_rand_smooth).mean()),
+            "deletion_auc_random_s14": float(df_x.del_rand_s14.mean()),
+            "insertion_auc_random_s14": float(df_x.ins_rand_s14.mean()),
+            "frac_images_cam_beats_s14_deletion": float((df_x.del_cam < df_x.del_rand_s14).mean()),
+            "frac_images_cam_beats_s14_insertion": float((df_x.ins_cam > df_x.ins_rand_s14).mean()),
             "cam_in_mask_mean": float(df_x.cam_in_mask.mean()), "mask_area_mean": float(df_x.mask_area.mean()),
             "cam_in_mask_correct": float(df_x.cam_in_mask[cor].mean()), "cam_in_mask_wrong": float(df_x.cam_in_mask[~cor].mean()),
             "randomisation_spearman_mean": rho_m, "randomisation_spearman_std": rho_s,
@@ -592,9 +596,13 @@ def run_xai(model, backbone, arr, idx, labels, masks, device, n_max=600, batch=1
         rnd = torch.rand_like(cam)
         rnd_s = F.interpolate(torch.rand(cam.shape[0], 1, 7, 7, device=cam.device), size=cam.shape[-2:],
                               mode="bilinear", align_corners=False)[:, 0]
+        # third baseline: smooth noise on a 14x14 grid, the token grid of ViT-S/16 at 224 px
+        rnd_s14 = F.interpolate(torch.rand(cam.shape[0], 1, 14, 14, device=cam.device), size=cam.shape[-2:],
+                                mode="bilinear", align_corners=False)[:, 0]
         d_cam, i_cam = _deletion_insertion(model, x, pred, cam)
         d_rnd, i_rnd = _deletion_insertion(model, x, pred, rnd)
         d_rs, i_rs = _deletion_insertion(model, x, pred, rnd_s)
+        d_rs14, i_rs14 = _deletion_insertion(model, x, pred, rnd_s14)
         inside = [float("nan")] * len(b)
         if masks is not None:
             o = (arr.shape[1] - 224) // 2
@@ -607,6 +615,7 @@ def run_xai(model, backbone, arr, idx, labels, masks, device, n_max=600, batch=1
             rows.append({"row": int(b[j]), "label": int(labels[b[j]]), "pred": int(pred[j]),
                          "del_cam": float(d_cam[j]), "del_rand": float(d_rnd[j]), "del_rand_smooth": float(d_rs[j]),
                          "ins_cam": float(i_cam[j]), "ins_rand": float(i_rnd[j]), "ins_rand_smooth": float(i_rs[j]),
+                         "del_rand_s14": float(d_rs14[j]), "ins_rand_s14": float(i_rs14[j]),
                          "cam_in_mask": inside[j], "mask_area": area[j]})
     return pd.DataFrame(rows)
 

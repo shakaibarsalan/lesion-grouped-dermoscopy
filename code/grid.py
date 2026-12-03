@@ -69,7 +69,37 @@ def plan_for(host):
         return [p for p in c if p["backbone"] == "resnet50"]
     if host == "kaggle_b":
         return [p for p in c if p["backbone"] == "resnet50"] + [dict(p, kind="fed") for p in fed_plan() if p["seed"] == 0]
+    if host == "kaggle_xai":  # Grad-CAM on dedicated re-trained models: 3 backbones x CE/CB-focal x 2 splits x 3 seeds
+        return xai_plan()
+    if host == "kaggle_fedlong":  # Fed-ISIC2019 with a 4x longer budget, test score logged every 5 rounds
+        return fedlong_plan()
     raise ValueError(host)
+
+
+def xai_plan():
+    plan = []
+    for s in (0, 1, 2):
+        for b in ("vits", "effb0", "resnet50"):
+            for l in ("ce", "cbfocal"):
+                for sp in ("grouped", "random"):
+                    plan.append(dict(run_id=f"xai_{b}_{l}_{sp}_s{s}", backbone=b, loss=l, split=sp, seed=s, xai=True))
+    return plan
+
+
+def fedlong_plan(rounds=80, pooled_epochs=40):
+    plan = []
+    add = lambda mode, split, s, r: plan.append(dict(run_id=f"fedlong_{mode}_{split}_s{s}", mode=mode, split=split,
+                                                     seed=s, rounds=r, kind="fed"))
+    for split in ("released", "grouped"):
+        add("fedavg", split, 0, rounds)
+    for split in ("released", "grouped"):
+        add("pooled", split, 0, pooled_epochs)
+    for split in ("released", "grouped"):
+        add("fedprox", split, 0, rounds)
+    for s in (1, 2):
+        for split in ("released", "grouped"):
+            add("fedavg", split, s, rounds)
+    return plan
 
 
 def run_one(p, out_dir, jsonl=None, tag=""):
@@ -80,7 +110,9 @@ def run_one(p, out_dir, jsonl=None, tag=""):
         t = r.get("test", {}).get("pooled", {})
         line = f"RESULT {tag}{p['run_id']} bacc={t.get('balanced_accuracy', float('nan')):.4f} wall={r['wall_s']}s"
     else:
-        xai = p["seed"] == 0 and p["loss"] in ("ce", "cbfocal") and p["backbone"] in ("effb0", "vits", "resnet50")
+        xai = p.pop("xai", None)
+        if xai is None:
+            xai = p["seed"] == 0 and p["loss"] in ("ce", "cbfocal") and p["backbone"] in ("effb0", "vits", "resnet50")
         r = central(out_dir=out_dir, xai_n=400 if xai else 0, mask_npy=f"{DATA}/ham_masks_256.npy" if xai else "", **p)
         t = r["test"]; e = r.get("ext_test", {})
         line = (f"RESULT {tag}{p['run_id']} bacc={t['balanced_accuracy']:.4f} f1={t['macro_f1']:.4f} "

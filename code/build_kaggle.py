@@ -10,7 +10,7 @@ import base64, glob, io, json, os, tarfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "kaggle")
-CODE = ["skinbench.py", "grid.py", "make_splits.py", "prepare_data.py", "audit_leakage.py"]
+CODE = ["skinbench.py", "grid.py", "make_splits.py", "prepare_data.py", "audit_leakage.py", "neardup.py"]
 USER = os.environ.get("KAGGLE_USERNAME", "your-kaggle-username")
 KERNELS = {
     "skin-central-s12": dict(host="kaggle_a", max_hours=4.6, fed=False,
@@ -20,6 +20,12 @@ KERNELS = {
     "skin-fed-s12": dict(host="kaggle_d", max_hours=4.6, fed=True,
                          datasets=["kmader/skin-cancer-mnist-ham10000", "andrewmvd/isic-2019"]),
     "skin-r50-fed": dict(host="kaggle_b", max_hours=4.3, fed=True,
+                         datasets=["kmader/skin-cancer-mnist-ham10000", "andrewmvd/isic-2019"]),
+    # 3 Dec, after the blind reviews: Grad-CAM on dedicated models (3 seeds, 14x14 baseline) + near-duplicate search
+    "skin-xai3": dict(host="kaggle_xai", max_hours=6.0, fed=False, neardup=True,
+                      datasets=["kmader/skin-cancer-mnist-ham10000"]),
+    # 3 Dec: Fed-ISIC2019 with 80 rounds (4x), test score every 5 rounds
+    "skin-fedlong": dict(host="kaggle_fedlong", max_hours=9.5, fed=True,
                          datasets=["kmader/skin-cancer-mnist-ham10000", "andrewmvd/isic-2019"]),
 }
 
@@ -52,6 +58,12 @@ sh(f"{sys.executable} audit_leakage.py --out {W}/results/audit/audit_leakage.jso
 sh(f"{sys.executable} make_splits.py --cache {DATA}/meta --out {DATA}/splits")
 sh(f"md5sum {DATA}/splits/ham_grouped_seed0.csv {DATA}/splits/fedisic_grouped_seed0.csv")
 print(f"setup done in {time.time() - T0:.0f}s", flush=True)
+if __NEARDUP__:
+    try:
+        sh(f"{sys.executable} neardup.py --data {DATA} --out {W}/neardup")
+    except Exception as ex:  # never block the training runs
+        print("NEARDUP failed:", ex, flush=True)
+    print(f"near-duplicate search done at {time.time() - T0:.0f}s", flush=True)
 
 fed_proc = None
 if FED:
@@ -79,7 +91,7 @@ def echo_new():
         if os.path.exists(f):
             lines = open(f, errors="replace").read().splitlines()
             for ln in lines[seen[g]:]:
-                if ln.startswith(("RUNJSON", "RESULT", "RUNERROR", "time budget")) or "Error" in ln:
+                if ln.startswith(("RUNJSON", "RESULT", "RUNERROR", "time budget")) or "Error" in ln or " XAI " in ln:
                     print(f"[gpu{g}] {ln}", flush=True)
             seen[g] = len(lines)
 while any(p.poll() is None for p in workers):
@@ -104,14 +116,19 @@ def code_b64():
 
 
 def main():
+    import sys
     b64 = code_b64()
+    only = sys.argv[1:]
     for slug, k in KERNELS.items():
+        if only and slug not in only:
+            continue
         d = os.path.join(OUT, slug)
         os.makedirs(d, exist_ok=True)
         done = sorted(os.path.splitext(os.path.basename(f))[0]
                       for f in glob.glob(os.path.join(HERE, "..", "results", "central", "*.json")))
         src = (TEMPLATE.replace("__SKIP__", ",".join(done)).replace("__HOST__", k["host"]).replace("__MAXH__", str(k["max_hours"]))
-               .replace("__FED__", str(k["fed"])).replace("__CODE__", b64))
+               .replace("__FED__", str(k["fed"])).replace("__NEARDUP__", str(k.get("neardup", False)))
+               .replace("__CODE__", b64))
         open(os.path.join(d, slug + ".py"), "w").write(src)
         meta = {"id": f"{USER}/{slug}", "title": slug.replace("-", " "), "code_file": slug + ".py",
                 "language": "python", "kernel_type": "script", "is_private": True, "enable_gpu": True,
