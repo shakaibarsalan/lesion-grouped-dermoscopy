@@ -331,28 +331,45 @@ def xai_rows(runs):
     return sorted(rows, key=key)
 
 
+def _other(x, b, kind):
+    """Win rate against the smooth random baseline on the other grid (14x14 for the CNNs, 7x7 for the ViT)."""
+    if b == "vits":
+        return x[f"frac_images_cam_beats_smooth_{kind}"]
+    return x.get(f"frac_images_cam_beats_s14_{kind}")
+
+
 def xai_table(rows):
     lines = []
     groups = defaultdict(list)
     for b, l, sp, sd, x in rows:
         groups[(b, l, sp)].append(x)
     key = lambda t: (BB_ORDER.index(t[0]), LOSS_ORDER.index(t[1]), t[2] != "random")
+    last_b = None
     for (b, l, sp) in sorted(groups, key=key):
         xs = groups[(b, l, sp)]
         f = lambda k: float(np.mean([x[k] for x in xs]))
-        fm = lambda kind: float(np.mean([_matched(x, b, kind) for x in xs]))
+        fm = lambda kind: pct(float(np.mean([_matched(x, b, kind) for x in xs])), 0)
+
+        def fo(kind):
+            v = [_other(x, b, kind) for x in xs]
+            return "--" if any(t is None for t in v) else pct(float(np.mean(v)), 0)
         lift = float(np.mean([x["cam_in_mask_mean"] / x["mask_area_mean"] for x in xs]))
-        lines.append(f"{BB_NAME[b]} & {LOSS_NAME[l]} & {sp} & {len(xs)} & {f('deletion_auc_cam'):.3f} & "
-                     f"{pct(fm('deletion'), 0)} & {pct(f('frac_images_cam_beats_smooth_deletion'), 0)} & {pct(f('frac_images_cam_beats_random_deletion'), 0)} & "
-                     f"{f('insertion_auc_cam'):.3f} & {pct(fm('insertion'), 0)} & {pct(f('frac_images_cam_beats_smooth_insertion'), 0)} & "
+        if last_b is not None and b != last_b:
+            lines.append(f"{BS}addlinespace")
+        name = BB_NAME[b] if b != last_b else ""
+        last_b = b
+        lines.append(f"{name} & {LOSS_NAME[l]} & {sp} & {f('deletion_auc_cam'):.3f} & "
+                     f"{fm('deletion')} & {fo('deletion')} & {pct(f('frac_images_cam_beats_random_deletion'), 0)} & "
+                     f"{f('insertion_auc_cam'):.3f} & {fm('insertion')} & {fo('insertion')} & "
                      f"{pct(f('frac_images_cam_beats_random_insertion'), 0)} & "
-                     f"{pct(f('cam_in_mask_mean'), 0)} & {pct(f('mask_area_mean'), 0)} & {lift:.2f} & "
+                     f"{pct(f('cam_in_mask_mean'), 0)} & {lift:.2f} & "
                      f"{f('randomisation_spearman_mean'):.2f} {BS}{BS}")
-    return (f"{BS}begin{{tabular}}{{lllrcrrrcrrrrrrr}}\n{BS}toprule\n & & & & {BS}multicolumn{{4}}{{c}}{{Deletion ($\\downarrow$)}} & "
-            f"{BS}multicolumn{{4}}{{c}}{{Insertion ($\\uparrow$)}} & {BS}multicolumn{{3}}{{c}}{{Lesion mask}} & Rand. {BS}{BS}\n"
-            f"Backbone & Loss & Split & Seeds & AUC & Wins matched {BS}% & Wins $7{BS}times7$ {BS}% & Wins pixel {BS}% & AUC & Wins matched {BS}% & "
-            f"Wins $7{BS}times7$ {BS}% & Wins pixel {BS}% & Inside {BS}% & Area {BS}% & Ratio & $\\rho$ {BS}{BS}\n{BS}midrule\n"
-            + "\n".join(lines) + f"\n{BS}bottomrule\n{BS}end{{tabular}}\n")
+    return (f"{BS}begin{{tabular}}{{lllcrrrcrrrrrr}}\n{BS}toprule\n"
+            f" & & & {BS}multicolumn{{4}}{{c}}{{Deletion}} & {BS}multicolumn{{4}}{{c}}{{Insertion}} & "
+            f"{BS}multicolumn{{2}}{{c}}{{Lesion mask}} & Rand. {BS}{BS}\n"
+            f"{BS}cmidrule(lr){{4-7}}{BS}cmidrule(lr){{8-11}}{BS}cmidrule(lr){{12-13}}\n"
+            f"Backbone & Loss & Split & AUC $\\downarrow$ & M & O & P & AUC $\\uparrow$ & M & O & P & In {BS}% & Ratio & $\\rho$ {BS}{BS}\n"
+            f"{BS}midrule\n" + "\n".join(lines) + f"\n{BS}bottomrule\n{BS}end{{tabular}}\n")
 
 
 def xai_macros(rows):
@@ -669,6 +686,48 @@ def split_macros(splits_dir):
     return m
 
 
+# ----------------------------------------------------------------------------- near-duplicates
+def neardup_macros(d):
+    """Macros from results/neardup (code/neardup.py on Kaggle + the manual montage check)."""
+    import csv
+    sj = json.load(open(os.path.join(d, "summary.json")))
+    m = ""
+    sl = sj["same_lesion_pairs"]
+    m += macro("ndSamePairs", f"{sl['n']:,}".replace(",", "{,}"))
+    m += macro("ndSameCosMedian", f"{sl['cos_quantiles']['0.5']:.2f}")
+    m += macro("ndSameCosPfive", f"{sl['cos_quantiles']['0.05']:.2f}")
+    m += macro("ndSamePhashMedian", f"{sl['phash_percentiles']['p50']:.0f}")
+    same, cross = [], []
+    with open(os.path.join(d, "ham_pairs.csv")) as fh:
+        for r in csv.DictReader(fh):
+            (same if r["same_lesion"] == "True" else cross).append((float(r["cos"]), int(r["phash"]), r["id_i"], r["id_j"]))
+    m += macro("ndSameExact", str(sum(c >= 0.99 for c, _, _, _ in same)))
+    m += macro("ndCrossMaxCos", f"{max(c for c, _, _, _ in cross):.3f}")
+    joint = [(i, j) for c, h, i, j in cross if c >= 0.93 and h <= 16]
+    m += macro("ndCrossJointPairs", str(len(joint)))
+    m += macro("ndCrossJointImages", str(len({x for pr in joint for x in pr})))
+    m += macro("ndCrossJointPct", f"{100 * len({x for pr in joint for x in pr}) / sj['n_ham']:.2f}")
+    t = sj["test_vs_ham"]
+    m += macro("ndTestN", f"{t['n_test']:,}".replace(",", "{,}"))
+    m += macro("ndTestNNinetyFive", str(t["cos>=0.95"]))
+    m += macro("ndTestNNinetySeven", str(t["cos>=0.97"]))
+    with open(os.path.join(d, "test_vs_ham.csv")) as fh:
+        tr = list(csv.DictReader(fh))
+    m += macro("ndTestMaxCos", f"{max(float(r['cos1']) for r in tr):.3f}")
+    ph = [int(r["phash_min"]) for r in tr]
+    m += macro("ndTestPhashMax", str(max(ph))) + macro("ndTestPhashMedian", f"{np.median(ph):.0f}")
+    vp = os.path.join(d, "visual_check.json")
+    if os.path.exists(vp):
+        v = json.load(open(vp))
+        h, te = v["ham_cross_lesion_top48"], v["test_vs_ham_top48"]
+        m += macro("ndVisInspected", str(h["n_inspected"]))
+        m += macro("ndVisCrossSame", str(len(h["same"])))
+        m += macro("ndVisCrossPossible", str(len(h["possible"])))
+        m += macro("ndVisTestSame", str(len(te["same"])))
+        m += macro("ndVisTestPossible", str(len(te["possible"])))
+    return m
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--results", required=True)
@@ -696,6 +755,17 @@ def main():
     if rows:
         open(os.path.join(a.out, "tables", "xai.tex"), "w").write(xai_table(rows))
         m += xai_macros(rows)
+    if xr:  # retrained Grad-CAM models vs the main runs of the same configuration and seed
+        dd = []
+        for q in glob.glob(os.path.join(a.results, "xai", "xai_*.json")):
+            r = json.load(open(q))
+            mp = os.path.join(a.results, "central", r["config"]["run_id"][4:] + ".json")
+            if os.path.exists(mp):
+                dd.append(100 * (r["test"]["balanced_accuracy"] - json.load(open(mp))["test"]["balanced_accuracy"]))
+        if dd:
+            m += macro("xaiRetrainDiffMean", f"{np.mean(dd):+.1f}".replace("+0.0", "0.0").replace("-0.0", "0.0"))
+            m += macro("xaiRetrainDiffMin", f"{min(dd):+.1f}") + macro("xaiRetrainDiffMax", f"{max(dd):+.1f}")
+            m += macro("xaiRetrainN", str(len(dd)))
     fr = load_fed(a.results)
     if fr:
         open(os.path.join(a.out, "tables", "fed.tex"), "w").write(fed_table(fr))
@@ -708,6 +778,9 @@ def main():
     if su:
         open(os.path.join(a.out, "tables", "seenunseen.tex"), "w").write(seen_unseen_table(su))
         m += seen_unseen_macros(su)
+    nd = os.path.join(a.results, "neardup")
+    if os.path.exists(os.path.join(nd, "summary.json")):
+        m += neardup_macros(nd)
     open(os.path.join(a.out, "numbers.tex"), "w").write(m)
     print("macros:", m.count("newcommand"), "central configs:", len(summ), "xai runs:", len(rows))
 
