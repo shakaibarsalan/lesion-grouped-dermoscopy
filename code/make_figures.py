@@ -33,6 +33,50 @@ def load(results):
     return d
 
 
+def fig_fedlong(results, out_dir):
+    """Test balanced accuracy vs round for the 80-round FedAvg runs (mean over seeds, band = min-max),
+    with the 20-round runs of the main table as hollow markers at round 20."""
+    runs = defaultdict(list)
+    for p in glob.glob(os.path.join(results, "fedlong", "fedlong_fedavg_*.json")):
+        r = json.load(open(p))
+        sp = "released" if "released" in r["config"]["split_csv"] else "grouped"
+        runs[sp].append(r["history"])
+    if not runs:
+        return
+    short = defaultdict(list)
+    for p in glob.glob(os.path.join(results, "fed", "fed_fedavg_*.json")):
+        r = json.load(open(p))
+        sp = "released" if "released" in r["config"]["split_csv"] else "grouped"
+        short[sp].append(r["test"]["pooled"]["balanced_accuracy"])
+    col = {"released": SERIES["random"], "grouped": SERIES["grouped"]}
+    name = {"released": "Released split (lesions shared)", "grouped": "Lesion-grouped re-split"}
+    fig, ax = plt.subplots(figsize=(4.6, 2.8))
+    for sp in ("released", "grouped"):
+        if sp not in runs:
+            continue
+        rounds = sorted({h["round"] for hist in runs[sp] for h in hist})
+        mat = np.array([[next((h["test_bacc"] for h in hist if h["round"] == rd), np.nan) for rd in rounds] for hist in runs[sp]])
+        m = 100 * np.nanmean(mat, 0)
+        ax.plot(rounds, m, color=col[sp], linewidth=2, label=f"{name[sp]}, 80 rounds (n={len(runs[sp])})")
+        if len(runs[sp]) > 1:
+            ax.fill_between(rounds, 100 * np.nanmin(mat, 0), 100 * np.nanmax(mat, 0), color=col[sp], alpha=0.15, linewidth=0)
+        if short.get(sp):
+            ax.plot([20], [100 * np.mean(short[sp])], "o", ms=7, mfc=SURF, mec=col[sp], mew=2,
+                    label=f"{name[sp]}, 20-round run")
+    ax.set_xlabel("Communication round")
+    ax.set_ylabel("Balanced accuracy (%)")
+    ax.yaxis.grid(True, color=GRID, linewidth=0.6)
+    ax.set_axisbelow(True)
+    for s_ in ("top", "right"):
+        ax.spines[s_].set_visible(False)
+    ax.legend(frameon=False, fontsize=6.5, loc="lower right")
+    fig.tight_layout()
+    out = os.path.join(out_dir, "fig_fedlong.pdf")
+    fig.savefig(out)
+    fig.savefig(out.replace(".pdf", ".png"), dpi=150)
+    print("wrote", out)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--results", required=True)
@@ -81,6 +125,7 @@ def main():
     fig.savefig(out)
     fig.savefig(out.replace(".pdf", ".png"), dpi=150)
     print("wrote", out)
+    fig_fedlong(a.results, a.out)
 
 
 if __name__ == "__main__":

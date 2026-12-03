@@ -301,6 +301,26 @@ def split_size_macros(splits_dir):
 
 
 # ----------------------------------------------------------------------------- XAI
+def load_xai3(results_dir):
+    """Dedicated Grad-CAM runs (results/xai/xai_*.json, 3 seeds, with the 14x14 baseline)."""
+    runs = defaultdict(list)
+    for p in sorted(glob.glob(os.path.join(results_dir, "xai", "xai_*.json"))):
+        r = json.load(open(p))
+        if "xai" not in r:
+            continue
+        c = r["config"]
+        runs[(c["backbone"], c["loss"], "grouped" if "grouped" in c["split_csv"] else "random")].append(r)
+    return runs
+
+
+def _matched(x, b, kind):
+    """Win rate against the smooth random baseline with the map's own grid (7x7 CNNs, 14x14 ViT)."""
+    k14 = f"frac_images_cam_beats_s14_{kind}"
+    if b == "vits" and k14 in x:
+        return x[k14]
+    return x[f"frac_images_cam_beats_smooth_{kind}"]
+
+
 def xai_rows(runs):
     rows = []
     for (b, l, sp), rs in runs.items():
@@ -313,18 +333,25 @@ def xai_rows(runs):
 
 def xai_table(rows):
     lines = []
-    for b, l, sp, s, x in rows:
-        lift = x['cam_in_mask_mean'] / x['mask_area_mean']
-        lines.append(f"{BB_NAME[b]} & {LOSS_NAME[l]} & {sp} & {x['deletion_auc_cam']:.3f} & {x['deletion_auc_random_smooth']:.3f} & "
-                     f"{pct(x['frac_images_cam_beats_smooth_deletion'], 0)} & {pct(x['frac_images_cam_beats_random_deletion'], 0)} & "
-                     f"{x['insertion_auc_cam']:.3f} & {x['insertion_auc_random_smooth']:.3f} & "
-                     f"{pct(x['frac_images_cam_beats_smooth_insertion'], 0)} & {pct(x['frac_images_cam_beats_random_insertion'], 0)} & "
-                     f"{pct(x['cam_in_mask_mean'], 0)} & {pct(x['mask_area_mean'], 0)} & {lift:.2f} & "
-                     f"{x['randomisation_spearman_mean']:.2f} {BS}{BS}")
-    return (f"{BS}begin{{tabular}}{{lllccrrccrrrrrr}}\n{BS}toprule\n & & & {BS}multicolumn{{4}}{{c}}{{Deletion ($\\downarrow$)}} & "
+    groups = defaultdict(list)
+    for b, l, sp, sd, x in rows:
+        groups[(b, l, sp)].append(x)
+    key = lambda t: (BB_ORDER.index(t[0]), LOSS_ORDER.index(t[1]), t[2] != "random")
+    for (b, l, sp) in sorted(groups, key=key):
+        xs = groups[(b, l, sp)]
+        f = lambda k: float(np.mean([x[k] for x in xs]))
+        fm = lambda kind: float(np.mean([_matched(x, b, kind) for x in xs]))
+        lift = float(np.mean([x["cam_in_mask_mean"] / x["mask_area_mean"] for x in xs]))
+        lines.append(f"{BB_NAME[b]} & {LOSS_NAME[l]} & {sp} & {len(xs)} & {f('deletion_auc_cam'):.3f} & "
+                     f"{pct(fm('deletion'), 0)} & {pct(f('frac_images_cam_beats_smooth_deletion'), 0)} & {pct(f('frac_images_cam_beats_random_deletion'), 0)} & "
+                     f"{f('insertion_auc_cam'):.3f} & {pct(fm('insertion'), 0)} & {pct(f('frac_images_cam_beats_smooth_insertion'), 0)} & "
+                     f"{pct(f('frac_images_cam_beats_random_insertion'), 0)} & "
+                     f"{pct(f('cam_in_mask_mean'), 0)} & {pct(f('mask_area_mean'), 0)} & {lift:.2f} & "
+                     f"{f('randomisation_spearman_mean'):.2f} {BS}{BS}")
+    return (f"{BS}begin{{tabular}}{{lllrcrrrcrrrrrrr}}\n{BS}toprule\n & & & & {BS}multicolumn{{4}}{{c}}{{Deletion ($\\downarrow$)}} & "
             f"{BS}multicolumn{{4}}{{c}}{{Insertion ($\\uparrow$)}} & {BS}multicolumn{{3}}{{c}}{{Lesion mask}} & Rand. {BS}{BS}\n"
-            f"Backbone & Loss & Split & AUC CAM & AUC smooth & Wins smooth \\% & Wins pixel \\% & AUC CAM & AUC smooth & Wins smooth \\% & Wins pixel \\% & "
-            f"Inside \\% & Area \\% & Ratio & $\\rho$ {BS}{BS}\n{BS}midrule\n"
+            f"Backbone & Loss & Split & Seeds & AUC & Wins matched {BS}% & Wins $7{BS}times7$ {BS}% & Wins pixel {BS}% & AUC & Wins matched {BS}% & "
+            f"Wins $7{BS}times7$ {BS}% & Wins pixel {BS}% & Inside {BS}% & Area {BS}% & Ratio & $\\rho$ {BS}{BS}\n{BS}midrule\n"
             + "\n".join(lines) + f"\n{BS}bottomrule\n{BS}end{{tabular}}\n")
 
 
@@ -343,6 +370,8 @@ def xai_macros(rows):
     rho = [x["randomisation_spearman_mean"] for x in allx]
     m += macro("xaiRhoMin", f"{min(rho):.2f}") + macro("xaiRhoMax", f"{max(rho):.2f}")
     m += macro("xaiNRuns", str(len(rows)))
+    m += macro("xaiNSeeds", str(len({sd for *_, sd, _ in rows})))
+    m += macro("xaiSeedList", ", ".join(str(v) for v in sorted({sd for *_, sd, _ in rows})))
     n = rows[0][4]["n"]
     m += macro("xaiCIHalf", f"{100 * 1.96 * (0.25 / n) ** 0.5:.1f}")
     for b in BB_ORDER:
@@ -356,6 +385,11 @@ def xai_macros(rows):
         m += macro(p + "MaskArea", pct(f(xs, "mask_area_mean"), 0))
         m += macro(p + "N", str(len(xs)))
         m += macro(p + "Lift", f"{np.mean([x['cam_in_mask_mean'] / x['mask_area_mean'] for x in xs]):.2f}")
+        m += macro(p + "InsWinMatched", pct(float(np.mean([_matched(x, b, "insertion") for x in xs])), 0))
+        m += macro(p + "DelWinMatched", pct(float(np.mean([_matched(x, b, "deletion") for x in xs])), 0))
+        ins = [x["frac_images_cam_beats_smooth_insertion"] for x in xs]
+        m += macro(p + "InsWinMin", pct(min(ins), 0)) + macro(p + "InsWinMax", pct(max(ins), 0))
+        m += macro(p + "InsWinBelowHalf", str(sum(v < 0.5 for v in ins)))
     for b in BB_ORDER:
         xs = [x for bb, _, _, _, x in rows if bb == b]
         if xs:
@@ -538,6 +572,76 @@ def seen_unseen_macros(parts):
     return m
 
 
+# ----------------------------------------------------------------------------- federated, longer budget
+def load_fedlong(results_dir):
+    runs = defaultdict(list)
+    for p in sorted(glob.glob(os.path.join(results_dir, "fedlong", "fedlong_*.json"))):
+        r = json.load(open(p))
+        c = r["config"]
+        sp = "released" if "released" in c["split_csv"] else "grouped"
+        h = {x["round"]: x["test_bacc"] for x in r.get("history", [])}
+        runs[(c["mode"], sp)].append({"bacc": r["test"]["pooled"]["balanced_accuracy"], "seed": c["seed"], "rounds": c["rounds"],
+                                      "hist": h, "mel": r["test"]["pooled"]["per_class_recall"]["MEL"],
+                                      "site_bacc": float(np.nanmean([m["balanced_accuracy"] for m in r["test"]["per_site"].values()]))})
+    return runs
+
+
+def fedlong_table(fl, fr):
+    lines = []
+    for mode, nm in (("pooled", "Pooled"), ("fedavg", "FedAvg"), ("fedprox", "FedProx")):
+        if (mode, "released") not in fl and (mode, "grouped") not in fl:
+            continue
+        rel, grp = fl.get((mode, "released"), []), fl.get((mode, "grouped"), [])
+        budget = f"{rel[0]['rounds'] if rel else grp[0]['rounds']} {'epochs' if mode == 'pooled' else 'rounds'}"
+        d = 100 * (np.mean([x["bacc"] for x in rel]) - np.mean([x["bacc"] for x in grp])) if rel and grp else float("nan")
+        seeds = sorted({x["seed"] for x in rel + grp})
+        # 20-round reference on the same seeds
+        r20 = [x["bacc"] for x in fr.get((mode, "released"), []) if x["seed"] in seeds]
+        g20 = [x["bacc"] for x in fr.get((mode, "grouped"), []) if x["seed"] in seeds]
+        d20 = 100 * (np.mean(r20) - np.mean(g20)) if r20 and g20 else float("nan")
+        lines.append(f"{nm} & {budget} & {', '.join(map(str, seeds))} & {ms(np.array([x['bacc'] for x in rel]))} & "
+                     f"{ms(np.array([x['bacc'] for x in grp]))} & {d:+.1f} & {d20:+.1f} {BS}{BS}")
+    return (f"{BS}begin{{tabular}}{{lllccrr}}\n{BS}toprule\n & & & {BS}multicolumn{{2}}{{c}}{{Bal. acc., longer budget ({BS}%)}} & "
+            f"$\\Delta$ & $\\Delta$ at 20 {BS}{BS}\n"
+            f"Training & Budget & Seeds & Released & Grouped & long & (same seeds) {BS}{BS}\n{BS}midrule\n"
+            + "\n".join(lines) + f"\n{BS}bottomrule\n{BS}end{{tabular}}\n")
+
+
+def fedlong_macros(fl, fr):
+    m = ""
+    tag = {"pooled": "Pooled", "fedavg": "FedAvg", "fedprox": "FedProx"}
+    for mode in tag:
+        for sp, st in (("released", "Rel"), ("grouped", "Grp")):
+            xs = fl.get((mode, sp), [])
+            if not xs:
+                continue
+            m += macro("fl" + tag[mode] + st, pct(np.mean([x["bacc"] for x in xs])))
+            m += macro("fl" + tag[mode] + st + "Site", pct(np.mean([x["site_bacc"] for x in xs])))
+            m += macro("fl" + tag[mode] + st + "Mel", pct(np.mean([x["mel"] for x in xs])))
+            hs = [x["hist"] for x in xs if x["hist"]]
+            if hs:
+                last = max(hs[0])
+                mid = last - 20
+                gain = [h[last] - h[mid] for h in hs if last in h and mid in h]
+                if gain:
+                    m += macro("fl" + tag[mode] + st + "LastGain", f"{100 * np.mean(gain):.1f}")
+                at20 = [h[20] for h in hs if 20 in h]
+                if at20:
+                    m += macro("fl" + tag[mode] + st + "AtTwenty", pct(np.mean(at20)))
+                best = [max(h.values()) for h in hs]
+                m += macro("fl" + tag[mode] + st + "Best", pct(np.mean(best)))
+        if fl.get((mode, "released")) and fl.get((mode, "grouped")):
+            dv = 100 * (np.mean([x["bacc"] for x in fl[(mode, "released")]]) - np.mean([x["bacc"] for x in fl[(mode, "grouped")]]))
+            m += macro("fl" + tag[mode] + "Infl", f"{dv:.1f}")
+            m += macro("fl" + tag[mode] + "Seeds", ", ".join(map(str, sorted({x["seed"] for x in fl[(mode, "released")]}))))
+            m += macro("fl" + tag[mode] + "Budget", str(fl[(mode, "released")][0]["rounds"]))
+    for sp, st in (("released", "Rel"), ("grouped", "Grp")):
+        p_, f_ = fl.get(("pooled", sp)), [x for x in fl.get(("fedavg", sp), []) if x["seed"] in {y["seed"] for y in (fl.get(("pooled", sp)) or [])}]
+        if p_ and f_:
+            m += macro("flGapPooledFedAvg" + st, f"{100 * (np.mean([x['bacc'] for x in p_]) - np.mean([x['bacc'] for x in f_])):.1f}")
+    return m
+
+
 def split_macros(splits_dir):
     import csv
     m, test_l, val_l = "", [], []
@@ -578,7 +682,8 @@ def main():
         m += central_macros(summ, runs)
         json.dump({f"{b}|{l}|{sp}": {k: (v[k].tolist() if hasattr(v[k], "tolist") else v[k]) for k in v}
                    for (b, l, sp), v in summ.items()}, open(os.path.join(a.results, "central_summary.json"), "w"), indent=1)
-    rows = xai_rows(runs)
+    xr = load_xai3(a.results)
+    rows = xai_rows(xr) if xr else xai_rows(runs)
     if rows:
         open(os.path.join(a.out, "tables", "xai.tex"), "w").write(xai_table(rows))
         m += xai_macros(rows)
@@ -586,6 +691,10 @@ def main():
     if fr:
         open(os.path.join(a.out, "tables", "fed.tex"), "w").write(fed_table(fr))
         m += fed_macros(fr)
+    fl = load_fedlong(a.results)
+    if fl:
+        open(os.path.join(a.out, "tables", "fedlong.tex"), "w").write(fedlong_table(fl, fr))
+        m += fedlong_macros(fl, fr)
     su = seen_unseen_parts(os.path.join(a.results, "seen_unseen.json"))
     if su:
         open(os.path.join(a.out, "tables", "seenunseen.tex"), "w").write(seen_unseen_table(su))
