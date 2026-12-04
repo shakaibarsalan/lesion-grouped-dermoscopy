@@ -519,7 +519,7 @@ def seen_unseen_parts(path):
     C = d.get("central", {})
     groups = [("HAM10000 random split, all backbones", list(C.values()), "C")]
     for b in ("effb0", "resnet50", "vits"):
-        groups.append((f"\quad {BB_NAME.get(b, b)}", [v for k, v in C.items() if k.startswith(b + "_")], "C" + b))
+        groups.append((f"{BS}quad {BB_NAME.get(b, b)}", [v for k, v in C.items() if k.startswith(b + "_")], "C" + b))
     F = d.get("fed", {})
     for mode, nm in (("pooled", "Pooled"), ("fedavg", "FedAvg"), ("fedprox", "FedProx")):
         groups.append((f"Fed-ISIC2019 released fold, {nm}", [v for k, v in F.items() if f"_{mode}_" in k and k.startswith("fed_")], "F" + mode))
@@ -795,6 +795,10 @@ def main():
     if os.path.exists(os.path.join(nd, "summary.json")):
         m += neardup_macros(nd)
     open(os.path.join(a.out, "numbers.tex"), "w").write(m)
+    # typeset negative numbers in the tables with a minus sign, not a hyphen
+    for f in glob.glob(os.path.join(a.out, "tables", "*.tex")):
+        t = open(f).read()
+        open(f, "w").write(re.sub(r"(?<![\w$\-])-(?=\d)", r"$-$", t))
     print("macros:", m.count("newcommand"), "central configs:", len(summ), "xai runs:", len(rows))
 
 
