@@ -19,6 +19,7 @@ BS = "\\"
 
 def macro(name, value):
     assert re.fullmatch(r"[A-Za-z]+", name), name
+    value = re.sub(r"^-(?=[0-9])", lambda _: BS + "ensuremath{-}", str(value))  # a minus sign, not a hyphen
     return f"{BS}newcommand{{{BS}{name}}}{{{value}}}\n"
 
 

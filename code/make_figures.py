@@ -49,8 +49,8 @@ def fig_fedlong(results, out_dir):
         sp = "released" if "released" in r["config"]["split_csv"] else "grouped"
         short[sp].append(r["test"]["pooled"]["balanced_accuracy"])
     col = {"released": SERIES["random"], "grouped": SERIES["grouped"]}
-    name = {"released": "Released split (lesions shared)", "grouped": "Lesion-grouped re-split"}
-    fig, ax = plt.subplots(figsize=(4.6, 2.8))
+    name = {"released": "Released split", "grouped": "Lesion-grouped re-split"}
+    fig, ax = plt.subplots(figsize=(4.6, 3.1))
     for sp in ("released", "grouped"):
         if sp not in runs:
             continue
@@ -62,14 +62,14 @@ def fig_fedlong(results, out_dir):
             ax.fill_between(rounds, 100 * np.nanmin(mat, 0), 100 * np.nanmax(mat, 0), color=col[sp], alpha=0.15, linewidth=0)
         if short.get(sp):
             ax.plot([20], [100 * np.mean(short[sp])], "o", ms=7, mfc=SURF, mec=col[sp], mew=2,
-                    label=f"{name[sp]}, 20-round run")
+                    label=f"{name[sp]}, 20-round runs (n={len(short[sp])})")
     ax.set_xlabel("Communication round")
     ax.set_ylabel("Balanced accuracy (%)")
     ax.yaxis.grid(True, color=GRID, linewidth=0.6)
     ax.set_axisbelow(True)
     for s_ in ("top", "right"):
         ax.spines[s_].set_visible(False)
-    ax.legend(frameon=False, fontsize=6.5, loc="lower right")
+    ax.legend(frameon=False, fontsize=6.5, loc="upper center", bbox_to_anchor=(0.5, -0.22), ncol=2)
     fig.tight_layout()
     out = os.path.join(out_dir, "fig_fedlong.pdf")
     fig.savefig(out)
