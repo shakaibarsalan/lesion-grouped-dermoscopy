@@ -1,0 +1,20 @@
+\begin{tabular}{llccccccc}
+\toprule
+Backbone & Loss & AKIEC & BCC & BKL & DF & MEL & NV & VASC \\
+\midrule
+EfficientNet-B0 & CE & 40 & 70 & 72 & 35 & 57 & 90 & 81 \\
+EfficientNet-B0 & Weighted CE & 54 & 74 & 72 & 43 & 61 & 80 & 80 \\
+EfficientNet-B0 & Focal & 39 & 66 & 69 & 46 & 53 & 90 & 76 \\
+EfficientNet-B0 & CB focal & 52 & 69 & 74 & 43 & 56 & 78 & 80 \\
+EfficientNet-B0 & Oversampling & 41 & 77 & 73 & 38 & 61 & 86 & 84 \\
+EfficientNet-B0 & Logit adjustment & 48 & 72 & 74 & 57 & 58 & 83 & 88 \\
+ResNet-50 & CE & 49 & 70 & 77 & 51 & 62 & 91 & 79 \\
+ResNet-50 & CB focal & 58 & 76 & 79 & 55 & 69 & 83 & 84 \\
+ViT-S/16 & CE & 58 & 81 & 77 & 52 & 61 & 91 & 87 \\
+ViT-S/16 & Weighted CE & 66 & 81 & 74 & 62 & 69 & 82 & 88 \\
+ViT-S/16 & Focal & 63 & 76 & 74 & 49 & 66 & 88 & 86 \\
+ViT-S/16 & CB focal & 69 & 83 & 74 & 67 & 67 & 83 & 86 \\
+ViT-S/16 & Oversampling & 66 & 82 & 78 & 65 & 66 & 84 & 87 \\
+ViT-S/16 & Logit adjustment & 75 & 76 & 65 & 70 & 68 & 79 & 91 \\
+\bottomrule
+\end{tabular}

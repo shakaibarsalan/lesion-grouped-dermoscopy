@@ -1,0 +1,37 @@
+\begin{tabular}{lllrcccccc}
+\toprule
+ & & & & \multicolumn{4}{c}{Internal test partition} & \multicolumn{2}{c}{Official ISIC 2018 test} \\
+Backbone & Loss & Split & Seeds & Bal. acc. & Macro F1 & Mel. recall & Macro AUC & Off. bal. acc. & Off. mel. recall \\
+\midrule
+EfficientNet-B0 & CE & random & 3 & 78.3 $\pm$ 0.8 & 78.1 $\pm$ 0.2 & 66.8 $\pm$ 0.8 & 97.8 $\pm$ 0.1 & 65.1 $\pm$ 0.8 & 57.3 $\pm$ 4.8 \\
+EfficientNet-B0 & CE & grouped & 3 & 63.5 $\pm$ 5.4 & 63.2 $\pm$ 3.1 & 56.9 $\pm$ 8.2 & 95.6 $\pm$ 0.3 & 64.8 $\pm$ 0.9 & 59.3 $\pm$ 5.0 \\
+EfficientNet-B0 & Weighted CE & random & 3 & 78.3 $\pm$ 0.9 & 72.8 $\pm$ 0.3 & 73.2 $\pm$ 4.8 & 97.0 $\pm$ 0.2 & 69.1 $\pm$ 1.5 & 69.2 $\pm$ 6.8 \\
+EfficientNet-B0 & Weighted CE & grouped & 3 & 66.3 $\pm$ 1.5 & 62.7 $\pm$ 2.7 & 60.7 $\pm$ 3.4 & 94.7 $\pm$ 0.9 & 67.2 $\pm$ 2.2 & 66.3 $\pm$ 8.6 \\
+EfficientNet-B0 & Focal & random & 3 & 73.2 $\pm$ 3.3 & 75.0 $\pm$ 3.7 & 61.6 $\pm$ 1.9 & 97.4 $\pm$ 0.1 & 62.7 $\pm$ 0.4 & 55.6 $\pm$ 4.2 \\
+EfficientNet-B0 & Focal & grouped & 3 & 62.9 $\pm$ 3.7 & 63.7 $\pm$ 2.1 & 53.1 $\pm$ 4.8 & 95.3 $\pm$ 0.5 & 62.6 $\pm$ 0.9 & 55.8 $\pm$ 2.4 \\
+EfficientNet-B0 & CB focal & random & 3 & 77.5 $\pm$ 1.7 & 71.8 $\pm$ 0.8 & 66.8 $\pm$ 4.3 & 96.7 $\pm$ 0.2 & 68.2 $\pm$ 1.2 & 65.9 $\pm$ 0.3 \\
+EfficientNet-B0 & CB focal & grouped & 3 & 64.5 $\pm$ 2.5 & 58.9 $\pm$ 0.8 & 55.8 $\pm$ 2.3 & 94.1 $\pm$ 0.4 & 65.3 $\pm$ 2.0 & 61.4 $\pm$ 9.3 \\
+EfficientNet-B0 & Oversampling & random & 3 & 78.7 $\pm$ 2.3 & 76.7 $\pm$ 2.5 & 74.1 $\pm$ 2.5 & 97.6 $\pm$ 0.1 & 64.2 $\pm$ 0.8 & 64.7 $\pm$ 1.8 \\
+EfficientNet-B0 & Oversampling & grouped & 3 & 65.6 $\pm$ 3.9 & 64.0 $\pm$ 2.5 & 60.7 $\pm$ 2.9 & 95.0 $\pm$ 0.1 & 65.3 $\pm$ 1.9 & 62.8 $\pm$ 3.8 \\
+EfficientNet-B0 & Logit adjustment & random & 3 & 79.8 $\pm$ 1.3 & 71.5 $\pm$ 1.8 & 73.2 $\pm$ 3.3 & 97.4 $\pm$ 0.1 & 69.7 $\pm$ 1.4 & 66.5 $\pm$ 8.0 \\
+EfficientNet-B0 & Logit adjustment & grouped & 3 & 68.6 $\pm$ 3.9 & 61.8 $\pm$ 0.8 & 58.4 $\pm$ 2.9 & 95.0 $\pm$ 0.6 & 70.1 $\pm$ 2.0 & 64.9 $\pm$ 1.2 \\
+\midrule
+ResNet-50 & CE & random & 3 & 78.7 $\pm$ 1.4 & 80.0 $\pm$ 0.7 & 74.4 $\pm$ 5.4 & 98.2 $\pm$ 0.1 & 70.1 $\pm$ 0.9 & 68.4 $\pm$ 2.1 \\
+ResNet-50 & CE & grouped & 3 & 68.4 $\pm$ 1.2 & 70.7 $\pm$ 1.4 & 61.7 $\pm$ 5.0 & 96.2 $\pm$ 0.3 & 66.7 $\pm$ 1.6 & 66.1 $\pm$ 2.1 \\
+ResNet-50 & CB focal & random & 3 & 80.4 $\pm$ 0.5 & 75.2 $\pm$ 0.9 & 77.7 $\pm$ 4.8 & 97.4 $\pm$ 0.4 & 73.5 $\pm$ 1.5 & 69.8 $\pm$ 2.6 \\
+ResNet-50 & CB focal & grouped & 3 & 71.8 $\pm$ 2.8 & 68.7 $\pm$ 1.8 & 69.2 $\pm$ 2.1 & 95.1 $\pm$ 0.6 & 72.2 $\pm$ 2.8 & 69.2 $\pm$ 6.8 \\
+\midrule
+ViT-S/16 & CE & random & 3 & 84.9 $\pm$ 0.7 & 85.5 $\pm$ 1.1 & 78.5 $\pm$ 0.8 & 98.8 $\pm$ 0.2 & 72.6 $\pm$ 1.9 & 69.4 $\pm$ 0.9 \\
+ViT-S/16 & CE & grouped & 3 & 72.6 $\pm$ 3.2 & 73.9 $\pm$ 2.4 & 60.9 $\pm$ 7.4 & 96.8 $\pm$ 0.3 & 70.7 $\pm$ 5.0 & 67.1 $\pm$ 4.4 \\
+ViT-S/16 & Weighted CE & random & 3 & 84.7 $\pm$ 1.5 & 81.1 $\pm$ 1.7 & 83.3 $\pm$ 4.0 & 98.3 $\pm$ 0.2 & 76.2 $\pm$ 1.4 & 79.3 $\pm$ 3.9 \\
+ViT-S/16 & Weighted CE & grouped & 3 & 74.6 $\pm$ 2.2 & 69.3 $\pm$ 1.4 & 69.1 $\pm$ 4.4 & 96.1 $\pm$ 0.5 & 76.3 $\pm$ 3.8 & 78.0 $\pm$ 2.9 \\
+ViT-S/16 & Focal & random & 3 & 83.7 $\pm$ 1.1 & 84.4 $\pm$ 0.6 & 79.2 $\pm$ 2.5 & 98.7 $\pm$ 0.1 & 70.6 $\pm$ 1.3 & 70.6 $\pm$ 5.2 \\
+ViT-S/16 & Focal & grouped & 3 & 71.8 $\pm$ 2.1 & 71.1 $\pm$ 2.2 & 65.8 $\pm$ 8.3 & 96.4 $\pm$ 0.5 & 72.2 $\pm$ 3.7 & 71.5 $\pm$ 2.9 \\
+ViT-S/16 & CB focal & random & 3 & 84.4 $\pm$ 1.3 & 81.0 $\pm$ 1.0 & 83.4 $\pm$ 5.8 & 98.2 $\pm$ 0.2 & 75.7 $\pm$ 0.8 & 79.3 $\pm$ 5.3 \\
+ViT-S/16 & CB focal & grouped & 3 & 75.3 $\pm$ 2.1 & 71.2 $\pm$ 3.0 & 66.5 $\pm$ 6.4 & 95.9 $\pm$ 0.5 & 73.1 $\pm$ 2.5 & 73.5 $\pm$ 3.8 \\
+ViT-S/16 & Oversampling & random & 3 & 85.3 $\pm$ 0.3 & 84.7 $\pm$ 0.5 & 77.9 $\pm$ 1.8 & 98.4 $\pm$ 0.0 & 73.1 $\pm$ 0.6 & 71.0 $\pm$ 2.9 \\
+ViT-S/16 & Oversampling & grouped & 3 & 75.4 $\pm$ 2.6 & 72.5 $\pm$ 2.6 & 65.9 $\pm$ 6.6 & 96.3 $\pm$ 0.2 & 74.8 $\pm$ 2.5 & 74.5 $\pm$ 9.7 \\
+ViT-S/16 & Logit adjustment & random & 3 & 86.6 $\pm$ 0.6 & 80.6 $\pm$ 1.9 & 81.5 $\pm$ 4.4 & 98.5 $\pm$ 0.1 & 77.9 $\pm$ 1.6 & 75.6 $\pm$ 4.5 \\
+ViT-S/16 & Logit adjustment & grouped & 3 & 74.8 $\pm$ 2.4 & 63.6 $\pm$ 7.3 & 67.7 $\pm$ 10.5 & 95.9 $\pm$ 1.2 & 75.5 $\pm$ 2.8 & 74.9 $\pm$ 9.3 \\
+\bottomrule
+\end{tabular}
