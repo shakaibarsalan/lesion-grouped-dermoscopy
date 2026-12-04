@@ -665,6 +665,18 @@ def fedlong_macros(fl, fr):
         p_, f_ = fl.get(("pooled", sp)), [x for x in fl.get(("fedavg", sp), []) if x["seed"] in {y["seed"] for y in (fl.get(("pooled", sp)) or [])}]
         if p_ and f_:
             m += macro("flGapPooledFedAvg" + st, f"{100 * (np.mean([x['bacc'] for x in p_]) - np.mean([x['bacc'] for x in f_])):.1f}")
+    # change from round 20 to the last round within the same long runs, and the released-minus-grouped
+    # difference at round 20 of those runs (same seeds as the final difference)
+    for mode in ("fedavg", "fedprox"):
+        at20 = {}
+        for sp, st in (("released", "Rel"), ("grouped", "Grp")):
+            xs = [x for x in fl.get((mode, sp), []) if 20 in x["hist"]]
+            if xs:
+                ch = [100 * (x["bacc"] - x["hist"][20]) for x in xs]
+                m += macro("fl" + tag[mode] + st + "ChangeLate", f"{np.mean(ch):+.1f}")
+                at20[sp] = np.mean([x["hist"][20] for x in xs])
+        if len(at20) == 2:
+            m += macro("fl" + tag[mode] + "InflAtTwenty", f"{100 * (at20['released'] - at20['grouped']):.1f}")
     return m
 
 
