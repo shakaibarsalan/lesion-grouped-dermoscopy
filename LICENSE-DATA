@@ -1,0 +1,10 @@
+The split files (splits/), the results and per-image predictions (results/), the near-duplicate montages
+(results/neardup/*.png) and the generated tables and figures (paper/) are derived from HAM10000, the ISIC 2018
+Task 3 test set and ISIC 2019 (through FLamby Fed-ISIC2019). They are licensed under the Creative Commons
+Attribution-NonCommercial 4.0 International License (CC BY-NC 4.0), the same licence as those datasets:
+https://creativecommons.org/licenses/by-nc/4.0/
+
+HAM10000: Tschandl, P., Rosendahl, C. and Kittler, H. The HAM10000 dataset, a large collection of multi-source
+dermatoscopic images of common pigmented skin lesions. Scientific Data 5, 180161 (2018). doi:10.7910/DVN/DBW86T
+
+ISIC 2019 and ISIC 2018 challenge data: International Skin Imaging Collaboration, https://challenge.isic-archive.com
